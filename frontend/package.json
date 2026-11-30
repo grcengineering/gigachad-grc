@@ -41,11 +41,11 @@
     "eslint": "^8.57.1",
     "eslint-plugin-react-hooks": "^4.6.0",
     "jsdom": "27.4.0",
-    "postcss": "^8.5.32",
-    "postcss-selector-parser": "6.1.5",
+    "postcss": "^8.5.34",
+    "postcss-selector-parser": "7.2.1",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.3.3",
-    "vite": "8.3.8",
+    "vite": "8.4.0",
     "vitest": "5.1.0"
   },
   "optionalDependencies": {
