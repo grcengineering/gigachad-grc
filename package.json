@@ -148,6 +148,8 @@
     },
     "@nestjs/platform-express": {
       "multer": "$multer"
-    }
+    },
+    "cross-spawn": "7.1.2",
+    "terser": "5.51.4"
   }
 }
