@@ -150,6 +150,7 @@
       "multer": "$multer"
     },
     "cross-spawn": "7.1.2",
-    "terser": "5.51.4"
+    "terser": "5.51.4",
+    "semver@6": "6.3.2"
   }
 }
