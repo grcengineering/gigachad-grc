@@ -1,5 +1,7 @@
 # GigaChad GRC - Architecture Documentation
 
+**Proposed evolution:** [Platform-first GRC for Slack, Claude, Codex and the web](architecture/platform-interfaces/README.md) covers the planned interfaces, permissions, evidence workflow and rollout. It does not describe deployed features.
+
 ## Table of Contents
 
 1. [System Overview](#system-overview)
