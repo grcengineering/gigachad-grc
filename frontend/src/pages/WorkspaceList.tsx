@@ -193,6 +193,14 @@ export default function WorkspaceList() {
                   </div>
                 </CardBody>
               </Link>
+              {import.meta.env.VITE_GRC_EMPLOYEE_READS_ENABLED === 'true' && (
+                <Link
+                  className="block px-4 pb-4 text-small text-brand-600 hover:underline"
+                  to={`/my/audit-requests?workspace=${encodeURIComponent(ws.id)}`}
+                >
+                  My audit requests in {ws.name}
+                </Link>
+              )}
             </Card>
           ))}
         </div>

@@ -2,7 +2,7 @@
 
 **Proposed architecture · 18 December 2026 · baseline `d0d16f9e`**
 
-This is a design, not an installation guide. No new endpoint, permission, integration or migration is active.
+This is the target design. See the [first implementation and local test guide](../../../services/grc-mcp-gateway/README.md) for what works today. The sandbox and employee reads are separate and disabled by default.
 
 An employee should be able to ask “What evidence do I owe?”, inspect the relevant control, submit an existing approved artifact, and see the review outcome without learning the GRC navigation. A reviewer still makes the decision. Changing clients must never change the underlying record, the caller's authority or the meaning of “approved.”
 

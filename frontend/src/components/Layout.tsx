@@ -120,6 +120,9 @@ const navSections: NavSection[] = [
     icon: ClipboardDocumentListIcon,
     items: [
       { name: 'Audits', href: '/audits', icon: ClipboardDocumentListIcon, exact: true },
+      ...(import.meta.env.VITE_GRC_EMPLOYEE_READS_ENABLED === 'true'
+        ? [{ name: 'My Audit Requests', href: '/my/audit-requests', icon: DocumentCheckIcon }]
+        : []),
       { name: 'Audit Requests', href: '/audit-requests', icon: DocumentTextIcon },
       { name: 'Findings', href: '/audit-findings', icon: ExclamationTriangleIcon },
       { name: 'Templates', href: '/audit-templates', icon: RectangleStackIcon },

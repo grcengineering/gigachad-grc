@@ -39,6 +39,7 @@ import KnowledgeBaseDetail from './pages/KnowledgeBaseDetail';
 import TrustCenter from './pages/TrustCenter';
 import Audits from './pages/Audits';
 import AuditRequests from './pages/AuditRequests';
+import MyAuditRequests from './pages/MyAuditRequests';
 import AuditRequestNew from './pages/AuditRequestNew';
 import AuditRequestDetail from './pages/AuditRequestDetail';
 import AuditFindings from './pages/AuditFindings';
@@ -191,6 +192,9 @@ export default function App() {
         <Route path="audits" element={<Audits />} />
         <Route path="audits/new" element={<AuditNew />} />
         <Route path="audits/:id" element={<AuditDetail />} />
+        {import.meta.env.VITE_GRC_EMPLOYEE_READS_ENABLED === 'true' && (
+          <Route path="my/audit-requests/:id?" element={<MyAuditRequests />} />
+        )}
         <Route path="audit-requests" element={<AuditRequests />} />
         <Route path="audit-requests/new" element={<AuditRequestNew />} />
         <Route path="audit-requests/:id" element={<AuditRequestDetail />} />
