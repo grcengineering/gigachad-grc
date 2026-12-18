@@ -30,6 +30,9 @@ export interface JwtPayload {
     roles: string[];
   };
   organization_id?: string;
+  azp?: string;
+  aud?: string | string[];
+  typ?: string;
   jti?: string;
   exp: number;
   iat: number;
@@ -92,6 +95,10 @@ export class JwtAuthGuard implements CanActivate {
       request.user = userContext;
       request.tokenJti = decoded.jti;
       request.tokenExp = decoded.exp;
+      // Only expose verified claims to routes that restrict their caller and resource.
+      request.tokenClientId = decoded.azp;
+      request.tokenAudience = decoded.aud;
+      request.tokenType = decoded.typ;
       request.headers['x-user-id'] = userContext.userId;
       request.headers['x-organization-id'] = userContext.organizationId;
       request.headers['x-user-email'] = userContext.email;

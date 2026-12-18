@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import * as validatorPackage from 'class-validator';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { GlobalExceptionFilter } from '@gigachad-grc/shared';
@@ -39,6 +40,8 @@ async function bootstrap() {
   // Global validation pipe
   app.useGlobalPipes(
     new ValidationPipe({
+      // Resolve the service's dependency even when Nest is hoisted to the workspace root.
+      validatorPackage,
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,

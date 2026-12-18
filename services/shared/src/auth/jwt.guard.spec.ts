@@ -120,6 +120,9 @@ describe('JwtAuthGuard', () => {
     it('should verify token with JWKS and build user context', async () => {
       const mockPayload = {
         sub: 'user-123',
+        azp: 'grc-frontend',
+        aud: ['grc-services'],
+        typ: 'Bearer',
         email: 'test@example.com',
         realm_access: { roles: ['admin'] },
         organization_id: '123e4567-e89b-42d3-a456-426614174000',
@@ -139,6 +142,9 @@ describe('JwtAuthGuard', () => {
       expect(result).toBe(true);
       const request = context.switchToHttp().getRequest();
       expect(request.user).toBeDefined();
+      expect(request.tokenClientId).toBe('grc-frontend');
+      expect(request.tokenAudience).toEqual(['grc-services']);
+      expect(request.tokenType).toBe('Bearer');
       expect(request.user.userId).toBe('user-123');
       expect(request.user.email).toBe('test@example.com');
       expect(request.user.role).toBe('admin');
