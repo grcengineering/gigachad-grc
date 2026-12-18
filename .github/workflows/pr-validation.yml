@@ -84,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [shared, controls, frameworks, policies, tprm, trust, audit]
+        service: [shared, controls, frameworks, policies, tprm, trust, audit, grc-mcp-gateway]
 
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -104,8 +104,8 @@ jobs:
 
       - name: Install all dependencies
         run: |
-          if [ "${{ matrix.service }}" = "shared" ]; then
-            npm ci --ignore-scripts --workspace @gigachad-grc/shared --include-workspace-root
+          if [ "${{ matrix.service }}" = "shared" ] || [ "${{ matrix.service }}" = "grc-mcp-gateway" ]; then
+            npm ci --ignore-scripts --workspace "@gigachad-grc/${{ matrix.service }}" --include-workspace-root
           else
             npm ci --ignore-scripts \
               --workspace "@gigachad-grc/${{ matrix.service }}" \
@@ -117,10 +117,11 @@ jobs:
       # defense. The Prisma client is required for the per-service TS
       # compilation below, so generate it explicitly here.
       - name: Generate Prisma client
-        if: matrix.service != 'shared'
+        if: matrix.service != 'shared' && matrix.service != 'grc-mcp-gateway'
         run: npm run prisma:generate --workspace "@gigachad-grc/${{ matrix.service }}"
 
       - name: Build shared module
+        if: matrix.service != 'grc-mcp-gateway'
         run: npm run build --workspace=@gigachad-grc/shared
 
       - name: TypeScript compilation check
@@ -132,8 +133,13 @@ jobs:
         working-directory: services/${{ matrix.service }}
 
       - name: Run unit tests
+        if: matrix.service != 'grc-mcp-gateway'
         run: npm test --if-present -- --runInBand
         working-directory: services/${{ matrix.service }}
+
+      - name: Build and test standalone MCP gateway (Node test runner)
+        if: matrix.service == 'grc-mcp-gateway'
+        run: npm test --workspace @gigachad-grc/grc-mcp-gateway
 
   # Security scanning - BLOCKING: PRs cannot merge with security issues
   security:

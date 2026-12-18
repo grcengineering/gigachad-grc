@@ -1,0 +1,32 @@
+{
+  "name": "@gigachad-grc/grc-mcp-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.22.3 <23"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "lint": "eslint src --max-warnings=0",
+    "test": "npm run build && node --test \"dist/**/*.spec.js\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@nestjs/common": "11.2.12",
+    "@nestjs/core": "11.2.12",
+    "@nestjs/platform-express": "11.2.12",
+    "express": "5.2.1",
+    "jsonwebtoken": "9.0.3",
+    "jwks-rsa": "3.2.2",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/jsonwebtoken": "9.0.10",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
+  }
+}

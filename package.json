@@ -12,6 +12,7 @@
     "services/tprm",
     "services/trust",
     "services/audit",
+    "services/grc-mcp-gateway",
     "frontend"
   ],
   "scripts": {
