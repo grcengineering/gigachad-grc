@@ -1,19 +1,41 @@
 # Platform-first GRC: Slack, Claude, Codex and the web
 
-**Proposed architecture · 18 December 2026 · baseline `d0d16f9e`**
+**Branch `fix/platform-interfaces-qa` · 18 December 2026 · base `d0d16f9e` · implementation through `b0f451a4`**
 
-This is the target design. See the [first implementation and local test guide](../../../services/grc-mcp-gateway/README.md) for what works today. The sandbox and employee reads are separate and disabled by default.
+## Why start with evidence requests?
 
-An employee should be able to ask “What evidence do I owe?”, inspect the relevant control, submit an existing approved artifact, and see the review outcome without learning the GRC navigation. A reviewer still makes the decision. Changing clients must never change the underlying record, the caller's authority or the meaning of “approved.”
+An engineer who owns one access review should not need to search every audit. They need the request, deadline, acceptable evidence and a way to tell when the reviewer is satisfied. GRC staff need to see who supplied what, which version was reviewed and who decided. Both needs depend on one authoritative workflow, regardless of where a conversation started.
 
-Build one small workflow all the way through before expanding the tool catalog. Keep the current web application, REST clients, integrations and local MCP servers operational throughout.
+The goal is to move routine interactions into employees' existing tools, **not** to replace the web application, copy records into chat, or give a model an administrator account. A change of client must not change the user's rights or the meaning of “approved.” Start with reads, prove they agree across clients, then add explicit human decisions.
+
+## What runs today
+
+1. **The existing product** still runs independently. The ordinary [Docker demo](../../DEMO.md) starts the web UI and six APIs. Controls can call local MCP servers. Existing Slack collection and notification settings do not create a conversational app.
+2. **Employee web reads** are opt-in. The [assignee page](../../../frontend/src/pages/MyAuditRequests.tsx) calls [Audit's two self routes](../../API.md#employee-audit-requests) with a first-party token. Audit checks the current local user, organization, workspace and assignment in PostgreSQL. It returns a narrow list or detail, not a general search. The pilot cannot attach files.
+3. **Inbound MCP is a separate experiment.** A loopback [gateway](../../../services/grc-mcp-gateway/README.md) exposes one read-only tool over Streamable HTTP. A test client receives fixtures, never Audit data. The protocol test and employee page deliberately exercise different questions: can a client invoke a tool, and can the domain identify the right assignments?
+4. **Slack intake is a library, not a bot.** [DM intake](../../../services/grc-mcp-gateway/src/slack/dm-intake.ts) checks an event and asks injected providers to resolve an installation, a verified user link and a durable receipt. It does not interpret the question, query Audit or post a reply. There is no public Slack callback.
+
+The [operator guide](operations.md) explains how to try each path and switch it off. See [verification](verification.md) for tested combinations and gaps, and the [changelog](../../../CHANGELOG.md#platform-interfaces-and-qa) for changes that apply even when both pilots are off.
+
+## Example conversations
+
+These examples describe the intended experience, **not commands that work in the vendor apps today**. The identifiers are fictional.
+
+- **Claude — “What audit evidence do I owe?”** The equivalent sandbox call is `list_my_audit_requests` with `{}`. Fixture A returns `REQ-001`, “Synthetic access review,” open, due 15 January 2027 UTC. Fixture B returns `REQ-002`, “Synthetic backup review,” in progress, no due date. The caller cannot choose another employee. A real employee can check [My Audit Requests](../../help/audit/requests.md) in an enabled test tenant instead.
+- **Codex — “What control is REQ-001 for, and can I use the last access review?”** A connected client would need an authorized detail lookup and an eligible, retained evidence version. Today's web detail can show the description and requirement reference. It reports the control as unresolved. Do not guess a control, upload a repository file or treat a library approval as an audit decision.
+- **Slack DM — “Submit the approved review for REQ-001.”** The planned flow previews the request, evidence version and audience. Only the employee can confirm the exact selection on a trusted surface. A different reviewer decides. No current adapter creates that preview or performs the submission; use the existing audit team's process.
+- **Follow-up — “Was it accepted?”** The web view shows request status. A future submission receipt must distinguish the latest attempt from an earlier one, including requests for clarification. Failure to reach the service must never be reported as an empty queue or an approval.
+
+## Target design
+
+The rest of this page describes the destination. The arrows between external clients, the registry, live Audit data and the delivery worker are **planned**, not a deployment diagram.
 
 - [Architecture decisions and system boundaries](#architecture-decisions)
 - [Identity, transport, privacy and operations](trust-and-runtime.md)
 - [First workflow: contracts, data changes and state transitions](audit-evidence.md)
 - [Implementation sequence, verification, rollout and rollback](delivery.md)
 
-## What changes
+### What changes
 
 Today, the [Controls MCP client](../../../services/controls/src/mcp/mcp-client.service.ts) starts local tools over stdio. The [evidence](../../../mcp-servers/grc-evidence/src/index.ts), [compliance](../../../mcp-servers/grc-compliance/src/index.ts) and [AI](../../../mcp-servers/grc-ai-assistant/src/index.ts) servers are useful for platform-initiated work. They are not an employee API. The [Slack connector](../../../services/controls/src/integrations/connectors/slack.connector.ts) collects workspace information and [Slack notifications](../../../services/controls/src/notifications/slack.service.ts) send messages. Neither establishes an employee's delegated authority to change a GRC record.
 

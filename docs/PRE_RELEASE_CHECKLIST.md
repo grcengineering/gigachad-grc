@@ -2,6 +2,15 @@
 
 This checklist covers what should be completed before recommending GigaChad GRC for broad public adoption by GRC practitioners.
 
+## Platform interface branch
+
+The project-wide checklist below is historical and is not sign-off for this branch. Compare [local verification](architecture/platform-interfaces/verification.md) with the [connected release criteria](architecture/platform-interfaces/delivery.md#release-checklist).
+
+- [ ] Demonstrate the employee login, list, detail, paging and disablement with a configured test tenant.
+- [ ] Verify real client registration, account linking and consistent authorized reads from the approved Claude, Codex and Slack environments before offering a connected pilot.
+- [ ] Verify retained evidence, confirmation, independent review, receipts and rollback before offering writes.
+- [ ] Record accessibility, load, recovery and deployment results for the target environment. Keep unavailable features disabled and documented.
+
 ## Security
 
 - [ ] **Security Audit**: Professional penetration test of the application

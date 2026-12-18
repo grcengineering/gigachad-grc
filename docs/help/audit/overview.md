@@ -2,6 +2,12 @@
 
 The Audit Module provides comprehensive internal and external audit management capabilities for GigaChad GRC. It supports the full audit lifecycle from planning through remediation.
 
+## Which request page should I use?
+
+- **Employee:** use [My Audit Requests](requests.md) in an enabled test organization. For workspace assignments, follow the request link on the [workspace card](../admin/workspaces.md). Read the due date and instructions, then contact the audit owner about submitting evidence. This view is read-only.
+- **Audit staff:** use **Audit → Audit Requests** for the team's request list, details and coordination. An assignment alone does not grant these management rights.
+- **External auditor:** use the [auditor portal](auditor-portal.md). The employee view excludes portal-enabled audits. The separate MCP sandbox contains synthetic examples only.
+
 ## Key Features
 
 ### 1. Audit Management

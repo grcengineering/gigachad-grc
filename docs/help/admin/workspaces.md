@@ -40,15 +40,13 @@ After enabling:
 ## Managing Workspaces
 
 ### View Workspaces
-Navigate to **Settings → Workspaces** to see all workspaces:
+Navigate to **Settings → Workspaces**. Each card shows the name, slug, description and member count. The active card offers **Open settings**.
 
-| Column | Description |
-|--------|-------------|
-| Name | Workspace name |
-| Description | Purpose description |
-| Users | Number of assigned users |
-| Items | Count of items in workspace |
-| Created | Creation date |
+### Employee audit assignments
+
+If the web pilot is enabled, choose **My audit requests in …** on a workspace card. This opens the [employee list](../audit/requests.md) for that one workspace. It does not change the global workspace or grant membership. Audit checks your current membership and direct assignment even if you are an administrator.
+
+Follow a request title to read its details. Paging and details preserve the selected workspace. Return to **Settings → Workspaces** to inspect a different workspace. The unscoped sidebar link does not combine assignments across workspaces.
 
 ### Create Workspace
 1. Click **Create Workspace**
@@ -82,15 +80,9 @@ Each user has a default workspace:
 - Set by admin during invitation
 
 ### Switch Workspaces
-1. Click the workspace dropdown in the header
-2. Select the desired workspace
-3. Platform reloads with new context
-
-### Workspace Indicator
-The current workspace appears:
-- In the header
-- In breadcrumbs
-- On exported reports
+1. Open **Settings → Workspaces**.
+2. Select **Switch** on the desired workspace card.
+3. Confirm that the card shows **Active**.
 
 ## User Assignment
 

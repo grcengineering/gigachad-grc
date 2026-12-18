@@ -2,27 +2,31 @@
 
 [Architecture](README.md) · [Identity and runtime](trust-and-runtime.md) · [Workflow specification](audit-evidence.md)
 
-This branch contains the proposal only. Build in small, independently reviewable branches from the accepted baseline. Keep existing installations unchanged by default. Never require a client subscription, Slack installation or cloud model to use the web product.
+**Current status:** `fix/platform-interfaces-qa` implements parts of A and B. Neither has met its full exit criteria. The standalone gateway uses fixtures; the opt-in employee web view reads Audit directly. No live client, submission or messaging path joins them. The product still works without a client subscription, Slack installation or cloud model.
+
+Use the [operator guide](operations.md) to run or disable today's code. The [verification record](verification.md) separates measured results from the targets below. See the [changelog](../../../CHANGELOG.md#platform-interfaces-and-qa) for fixes that also affect ordinary installations.
 
 ## Delivery sequence
 
-Work packages below are proposed review units, not existing pull requests. Owners are functions, not staffing commitments. A package is complete when its exit test passes and the responsible owner supplies the evidence. **Start A and B in parallel.** Do not build the full catalog before demonstrating the pilot.
+Owners are functions, not staffing commitments. A package is complete when its exit test passes and the owner supplies the evidence. A and B can proceed in parallel. C–G are planned; no release flags for these later stages exist yet.
 
 ### A · Compatibility and deployment spike — Platform + Identity
 
-- Use synthetic data and a disposable environment. Add the gateway workspace, SDK adapter, mock identity-protected `list_my_audit_requests`, contract fixtures and protocol smoke tests. No production ingress. Prove two distinct users against Keycloak, issuer discovery and downstream audience exchange, including revoked access.
+- **Implemented:** [Node workspace](../../../services/grc-mcp-gateway/README.md), loopback SDK transport, protected-resource metadata, fixture-only `list_my_audit_requests`, verifier and signed Slack DM intake library. [PR validation](../../../.github/workflows/pr-validation.yml) includes a standalone build/test path with no Prisma generation. This is not a deployed service.
+- **Remaining:** prove two distinct users against Keycloak, issuer discovery and downstream audience exchange, including revoked access. Supply real installation, account-link and durable receipt providers for Slack before exposing callbacks.
 - Test actual Claude and Codex clients on supported execution networks, plus a sandbox Slack app installation, signed DM and account-link flow. Record app versions, registration methods, callbacks, network path, enabled workspace features and approved data boundaries. Native Slackbot is optional.
 - **Exit:** both MCP clients discover and call the same tool under different user grants; the sandbox DM maps to the same local actor. Demonstrate rejection of a wrong audience and a revoked grant. If exchange or client registration fails, resolve broker/issuer compatibility before connecting a real tenant. Continue B independently.
 
 ### B · Self-scoped API — Audit + Controls
 
-- Define DTOs and authorization contracts in `services/shared`; add typed self routes and service tests in `services/audit/src/requests`. Implement Controls permission, control resolution and evidence eligibility APIs, explicit null-workspace behavior, canonical identifiers and disabled-module handling. Generate OpenAPI clients. Add an assignee web view to `frontend` and compare its output to API fixtures.
+- **Implemented:** [employee list and detail](../../API.md#employee-audit-requests), first-party token checks, workspace and assignment filtering, signed paging, opt-in web pages and a standalone [Controls eligibility predicate](../../../services/controls/src/evidence/audit-eligibility.ts). The predicate is not a live evidence endpoint.
+- **Remaining:** supply authoritative Controls permissions, canonical control resolution and retained-version proof; wire eligibility and submission-status reads. Define shared contracts, generate clients and compare the web and service outputs against the same test tenant.
 - **Exit:** four read operations pass two-organization and multi-workspace fixtures. List/detail/status agree, inaccessible IDs disclose nothing, and no employee acquires global request-edit rights. Include legacy rows, null dates, ambiguous control codes, no evidence and revoked membership.
 
 ### C · Read-only connections — Gateway + Operations, after A and B
 
 - Wire the four read handlers to real APIs. Add grant storage, audit events, admin opt-in and disconnect, redaction and quotas. Ship the dedicated Slack DM read experience and client setup guides. Provide a useful menu if natural-language interpretation is unavailable.
-- Add the Node 22 workspace and lockfile, container build, environment schema, example configuration with no secrets, readiness/liveness, Compose development and production profiles, ingress priorities, Helm opt-in values, network policy and monitoring. Bind exact remote routes without exposing internal APIs or shadowing `/api/mcp`. Validate both enabled and disabled deployments.
+- Extend the existing Node 22 workspace with a container build, production environment schema, example configuration with no secrets, readiness/liveness, Compose development and production profiles, ingress priorities, Helm opt-in values, network policy and monitoring. Bind exact remote routes without exposing internal APIs or shadowing `/api/mcp`. Validate both enabled and disabled deployments.
 - Extend [PR validation](../../../.github/workflows/pr-validation.yml), [security checks](../../../.github/workflows/security.yml), [image builds](../../../.github/workflows/build-push.yml) and [deployment](../../../.github/workflows/deploy.yml) for the new workspace, including shared build dependencies, image scanning and rollback. Do not add the gateway to a Prisma migration loop.
 - **Exit:** same employee sees the same permitted IDs and state in all clients; disabling a client immediately stops new reads and leaves the existing web, REST, stdio and portal paths working. Run one approved tenant read-only before enabling proposals.
 
@@ -60,6 +64,8 @@ Prioritize assigned tasks and risk reads, then vendor status and approved trust 
 **Pilot decision:** baseline the current completion time and number of web visits with the same tasks and user group. Measure correct answers against backend IDs, successful completion without switching to the full GRC UI, time from assignment to submission, abandonment and manual corrections. Review the first 20 representative runs with GRC; target at least 18 completed correctly without GRC operator intervention in the employee steps, excluding the required independent review. Do not expand on a sample lacking any client or the clarification path. Any unauthorized disclosure, duplicate submission or missing audit record blocks release regardless of adoption.
 
 ## Safe rollout and reversal
+
+**Future connected deployment only.** The following switch names and migration stages are design requirements, not configuration for this branch. For today's two independent pilots use [Disable or roll back](operations.md#disable-or-roll-back).
 
 1. **Expand:** back up and rehearse restore. Ship additive tables, optional fields and indexes, then compatible readers with all changes off. Backfill and reconcile legacy mappings and disclosure state in bounded batches. Leave ambiguous rows unmodified and out of the pilot. Only Controls runs shared migrations.
 2. **Enable:** require both deployment flags and an explicit tenant/client allowlist. Enable `interfaces.read`, then `slack.dm`, then `audit.proposals`, then `audit.confirmations`, finally `interfaces.notifications`. Separate kill switches for read, propose, confirm and delivery. Start with synthetic fixtures, then one internal workspace and opt-in employees. No automatic enrollment.

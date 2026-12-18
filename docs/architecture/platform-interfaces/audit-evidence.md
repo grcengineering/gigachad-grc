@@ -2,7 +2,15 @@
 
 [Architecture](README.md) · [Trust and runtime](trust-and-runtime.md) · [Delivery](delivery.md)
 
-**Acceptance story:** an employee asks Claude, Codex or Slack for assigned evidence requests, reviews a control and eligible artifact, confirms the exact submission privately, and checks the result from another client. A different authorized reviewer decides in the web app. The same request ID, revision and audit history appear everywhere. A Slack-linked employee need not open the web application.
+**Target acceptance story:** an employee asks Claude, Codex or Slack for assigned evidence requests, reviews a control and eligible artifact, confirms the exact submission privately, and checks the result from another client. A different authorized reviewer decides in the web app. The same request ID, revision and audit history appear everywhere. A Slack-linked employee need not open the web application.
+
+## Implemented subset
+
+- [My Audit Requests](../../help/audit/requests.md) uses two first-party GET routes. The [current API contract](../../API.md#employee-audit-requests) is authoritative. Lists return `items` and `nextCursor`, not a total, revision or generated link. Detail adds the description and requirement reference. `controlResolution` is `unresolved` and `availableActions` is empty. Status is the request's status, not a submission receipt.
+- The [MCP sandbox](../../../services/grc-mcp-gateway/README.md) implements only a fixture list, with no arguments, filters or database access. Its `revision` is sample data. It does not call either GET route.
+- The [Controls predicate](../../../services/controls/src/evidence/audit-eligibility.ts) evaluates supplied records and access decisions. It cannot independently establish permissions or retention. Policy document cleanup elsewhere in the branch is not proof that an audit evidence version is immutable.
+
+The remaining sections specify future behavior. There are no new intent, submission, reviewer, grant or outbox tables or employee mutation routes in this branch.
 
 ## Reuse and gaps
 
@@ -55,7 +63,7 @@ Illustrative proposal, using synthetic IDs (the gateway supplies correlation and
 
 - `POST /api/audit-requests/self/submission-intents/:intentId/confirm` or `…/cancel`: authenticated web action or verified Slack interaction, bound to the same person, tenant and workspace. Only the trusted confirmation adapter can supply a single-use action proof. Require a separate purpose/audience from MCP; never register either command as a tool. Load saved payload server-side, never accept replacement evidence on confirm. Offer a web fallback if DM delivery fails. A denial or expiry changes only the intent.
 - `POST /api/audit-requests/:id/submissions/:submissionId/claim` then `…/review`: authenticated reviewer UI with expected revision on both commands. Claim atomically reserves the pending attempt and returns its new revision. Review takes a decision and separate employee-facing reason, required for clarification or rejection. Require assigned audit-team membership and `audit_request:review` in addition to the review role. No self-review even for an administrator. Neither operation publishes externally.
-- Add a self-only view and confirmation page, and extend [request detail](../../../frontend/src/pages/AuditRequestDetail.tsx) for review. Issue assignee links only to the proposed `/my/audit-requests/:id` page, not the privileged detail API. Until the page ships, return the request number without a link. Link visits only render state.
+- Add a confirmation page alongside the existing [self-only view](../../../frontend/src/pages/MyAuditRequests.tsx), and extend [request detail](../../../frontend/src/pages/AuditRequestDetail.tsx) for review. Use `/my/audit-requests/:id?workspace=<id>` for workspace links, not the privileged detail API. Link visits only render state. Do not issue remote links until the target deployment and selected workspace are known.
 
 ## Policy and consistency
 

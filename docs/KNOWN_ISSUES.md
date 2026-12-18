@@ -2,6 +2,15 @@
 
 This document tracks known issues and technical debt in the GigaChad GRC platform.
 
+## Platform interface limitations
+
+On `fix/platform-interfaces-qa`, the [employee web pages](help/audit/requests.md) and the [MCP SDK sandbox](../services/grc-mcp-gateway/README.md) do not share a live data path. Slack has no callback or replies. Live Claude, Codex and Slack integration, employee submissions and cross-client review are [planned](architecture/platform-interfaces/delivery.md), not production features.
+
+- Dev Login cannot access employee reads. The web build and Audit settings must both be enabled in a Keycloak-backed test environment. See [setup and troubleshooting](architecture/platform-interfaces/operations.md).
+- A legacy demo dataset without a load manifest cannot be reset via the new tracked API. Storage cleanup after a successful reset is best effort. See [demo recovery guidance](DEMO.md#troubleshooting).
+- Database and object storage changes are not a single transaction. Check the [retention run result](API.md#policy-deletion-and-retention) before retrying a failed delete. This revision does not reconstruct missing files.
+- Parallel test processes sharing one demo account can still exceed service limits. Run the [functional suites](QA_TESTING_CHECKLIST.md#local-functional-regression) in sequence. Local success does not establish production capacity.
+
 ## Deprecation Warnings in Dependencies
 
 During `npm install`, you may see deprecation warnings for the following packages:
@@ -19,7 +28,7 @@ During `npm install`, you may see deprecation warnings for the following package
 
 - **Severity**: Low
 - **Functionality**: Not affected - all packages work correctly
-- **Security**: No known vulnerabilities associated with these deprecations
+- **Security**: Deprecation notices alone do not establish the current dependency risk. Check the dependency reports for the exact revision.
 
 ### Resolution Plan
 
@@ -35,27 +44,7 @@ No action required. These warnings are informational and do not affect the build
 
 ---
 
-## Large Chunk Warning in Frontend Build
+## Frontend bundle size
 
-During frontend build, you may see:
-
-```
-(!) Some chunks are larger than 500 kB after minification
-```
-
-### Impact
-
-- **Severity**: Low (performance optimization opportunity)
-- **Functionality**: Not affected
-
-### Resolution Plan
-
-Planned optimizations for v1.1:
-- [ ] Code-split the `vendor-misc` chunk
-- [ ] Lazy load integration types
-- [ ] Tree-shake unused chart libraries
-
----
-
-*Last updated: December 2024*
+The earlier 500 kB warning did not recur in the [measured branch build](architecture/platform-interfaces/verification.md#additional-observations). Routes now load in groups, and spreadsheet preview uses an on-demand reader. ExcelJS is still used outside the preview. The largest emitted chunk was close to the warning threshold. Check `npm run build --workspace frontend` after dependency or import changes; do not treat the initial entry size as the full cost of a route.
 

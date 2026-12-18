@@ -147,9 +147,7 @@ Demo seed operations are development-only and are not available from the
 current Organization settings UI. Use the API commands in the
 [Demo Data Guide](../getting-started/demo-data.md).
 
-Reset is destructive for organization records; it does not distinguish
-"real" records from seeded records. Review the status response and back up
-anything that must be preserved before reset.
+The API reset removes the current organization's tracked demo import, not unrelated records. Back up edits to sample records first. If the import cannot be verified or a record is in use, review the conflict with the operator instead of resetting the entire stack.
 
 ## Notification Settings
 

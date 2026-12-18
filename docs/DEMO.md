@@ -62,43 +62,49 @@ The backend selects the development guard from `NODE_ENV`; the frontend flag onl
 
 `VITE_ENABLE_DEV_STUBS` is false by default so implemented APIs are not replaced with browser-side stub data.
 
-## Load demo records
+## Check and load demo records
 
-Seed data is not loaded during startup, and the old in-app demo-data button is not present on this revision.
+Startup does not load sample records. Use a disposable local organization and the Controls API, not the settings page. The examples use `-k` only for the local self-signed certificate.
 
-After the controls service is healthy:
-
-```bash
-curl -k -X POST https://localhost/api/seed/load-demo
-```
-
-Check status:
+After Controls and object storage are healthy, check the organization first:
 
 ```bash
 curl -k https://localhost/api/seed/status
 ```
 
-The seed service creates a multi-tenant sample dataset for the development organization. The exact record counts are implementation details and can change; do not use documentation counts as test assertions.
+- `demoDataLoaded` is the load flag, not proof that a reset is safe.
+- `hasExistingData` checks controls, vendors, employees and non-deleted frameworks. A false value does not mean the organization is empty.
+- `dataSummary` counts selected record types across the organization, not just records the reset would delete.
 
-The endpoint:
+If either flag is true or the data is unfamiliar, stop and check the target. Otherwise, as a local administrator:
 
-- requires an admin context;
-- returns a conflict when demo data is already loaded or incompatible data exists; and
-- rejects demo mutations when `NODE_ENV=production`.
+```bash
+curl -k -X POST https://localhost/api/seed/load-demo
+curl -k https://localhost/api/seed/status
+```
 
-### Reset seeded records
+The import creates related sample records, stores sample files and sets up a separate test organization for isolation checks. Confirm `demoDataLoaded` is true rather than expecting fixed counts. Load and reset require a development or test backend and an administrator.
+
+### Remove a tracked demo import
+
+Back up any work you need, including edits to sample records. Despite the exact confirmation phrase, this is **not an organization wipe**. Reset uses the current organization's load audit event to identify imported records and original file keys. It preserves users, permission groups, unrelated data and the other test organization's fixtures.
 
 ```bash
 curl -k -X POST https://localhost/api/seed/reset \
   -H 'Content-Type: application/json' \
   -d '{"confirmationPhrase":"DELETE ALL DATA"}'
+curl -k https://localhost/api/seed/status
 ```
 
-This operation is destructive for the current organization. To delete the entire local Docker environment instead:
+After success, expect `demoDataLoaded` to be false, not necessarily zero records. The database changes commit together. Cleanup of original files happens afterward and can fail separately; check Controls logs for `Failed to remove demo file`.
 
-```bash
-./start.sh reset
-```
+**Separate destructive command:** `./start.sh reset` removes local Compose volumes and `.env` after confirmation, including non-demo data. Never use it to work around a refused import reset. Use `./start.sh stop` to preserve data.
+
+## What the demo does not enable
+
+Dev Login and seeded audits do not enable **Audit → My Audit Requests**. That [read-only pilot](help/audit/requests.md) needs a separately enabled frontend and Audit service, an allowlisted organization, a first-party Keycloak session and a qualifying assignment. For workspace audits, use the request link on the appropriate card under **Settings → Workspaces**.
+
+**Settings → MCP** manages tools launched by Controls. It does not connect Claude or Codex to live records. The separate loopback gateway uses synthetic data only. Existing Slack sync and notifications do not enable incoming audit DMs or evidence submission. See the [platform interfaces overview](architecture/platform-interfaces/README.md) and [operator guide](architecture/platform-interfaces/operations.md).
 
 ## Mock data is separate from seed data
 
@@ -133,7 +139,7 @@ The local application starts without every external provider. These capabilities
 ./start.sh stop
 ```
 
-Stopping preserves volumes. Resetting deletes them.
+Stopping preserves volumes. Only the separate `./start.sh reset` command removes them, not the seed API.
 
 ## Troubleshooting
 
@@ -145,13 +151,21 @@ The frontend flag is baked in at build time. Rebuild the frontend:
 docker compose up -d --build frontend
 ```
 
-### Seed request is forbidden
+### Seed request is forbidden (403)
 
-Confirm the stack is running with `NODE_ENV=development` and that the request is using local development authentication. Seed mutations are deliberately unavailable in production.
+Check the Controls environment and the request's admin context. For reset, check the confirmation phrase, including case and spaces. A browser login does not authenticate a separate curl request.
 
-### Seed request reports existing data
+### Load or reset reports a conflict (409)
 
-Use the status endpoint first. Reset the organization only if its data is disposable.
+- **Already loaded or existing data:** Recheck status. Use a fresh, isolated environment for unrelated data; reset cannot clear it.
+- **No tracked import or missing/invalid manifest:** Older or untracked imports cannot be safely identified. Leave the data intact and ask the operator to check the load audit event. Do not edit flags or manufacture a manifest.
+- **Missing or in use:** A tracked record may have been removed or acquired dependencies, such as a runbook linked to a sample process. The database reset rolls back. Review dependencies with the owner before retrying.
+
+### Load failed or files are missing
+
+Seeded screenshots are one-pixel PNG placeholders and can look blank. For a visible preview, try a sample PDF in **Data → Policies** or **Data → Evidence → Open full page**.
+
+Check `docker compose ps` and `docker compose logs controls rustfs`, then recheck status before retrying. A failed import rolls back database changes and attempts to remove uploaded files. Report cleanup warnings to the operator.
 
 ### Integration sync creates no useful data or fails
 

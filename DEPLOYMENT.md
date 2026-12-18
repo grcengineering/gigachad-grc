@@ -1,5 +1,7 @@
 # GigaChad GRC - Deployment Guide
 
+For `fix/platform-interfaces-qa`, use the [current deployment support matrix](docs/DEPLOYMENT.md) and [pilot operator guide](docs/architecture/platform-interfaces/operations.md) before consulting the infrastructure examples below. These examples do not deploy a Slack bot, expose an MCP endpoint or enable employee audit reads. The [production reference](docs/PRODUCTION_DEPLOYMENT.md) is not a tested release of those interfaces.
+
 ## Overview
 
 GigaChad GRC is designed for **self-hosted deployment** in customer infrastructure. This guide outlines the deployment path from development to production.

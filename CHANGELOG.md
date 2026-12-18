@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Platform interfaces and QA
+
+18 December 2026 · `fix/platform-interfaces-qa` · changes from `d0d16f9e` through `b0f451a4`. See the [purpose and example workflows](docs/architecture/platform-interfaces/README.md), [operator guide](docs/architecture/platform-interfaces/operations.md) and [verification record](docs/architecture/platform-interfaces/verification.md).
+
+**Added**
+
+- A standalone, opt-in MCP gateway workspace with loopback Streamable HTTP, discovery metadata, signed-token verification and a single read-only tool for synthetic audit requests. PR validation builds and tests the workspace separately from the Prisma services.
+- A signed Slack DM intake adapter with installation, user-link and duplicate-receipt interfaces. No inbound Slack endpoint or delivery service is installed.
+- Opt-in **My Audit Requests** list and detail views, including workspace links. The [Audit self API](docs/API.md#employee-audit-requests) checks verified first-party claims, current assignment and membership, and signs pagination cursors. Controls has a separately tested evidence eligibility predicate, not a public lookup.
+
+**Fixed in ordinary workflows**
+
+- Policy deletion records an active local actor and soft-deletes without removing the current file or version history. Explicit historical [version retention](docs/API.md#policy-deletion-and-retention) cleans up unreferenced files, protects current and newest versions, and reports failed cleanup for retry.
+- Risk intake and workflow creation allocate the next numeric `RISK-` ID under an organization lock. Concurrent creation and soft deletion no longer cause reused IDs.
+- Controls handles failed MCP child restarts without an unhandled rejection. Stopping a server or shutting down cancels pending retries and ignores stale child events.
+- [BC/DR runbook reordering](docs/API.md#runbook-step-order) validates the complete step set and persists contiguous positions atomically.
+- Failed demo imports roll back database writes and attempt to clean up uploaded files. BC/DR and Trust fixtures match the schema; exercise labels follow scheduled dates. [Reset](docs/DEMO.md#remove-a-tracked-demo-import) tracks imported IDs and original file keys, preserves unrelated records and edited Trust settings, and refuses unverifiable imports.
+- The mobile drawer and notification panel support keyboard dismissal and focus return. A skip link moves focus past the navigation. Blank spreadsheet cells retain their column positions when previewing evidence.
+
+**Changed for performance and development**
+
+- Routes now load by feature. Spreadsheet preview loads a smaller read-only parser on demand; workbook creation elsewhere still uses ExcelJS. Dashboard and Policy Center share the statistics query and invalidate it with policy changes.
+- Updated Vite configuration and development stub imports for native loading. The root lockfile and validation dependencies support standard Nest workspace resolution without `NODE_PATH`.
+- Added persistence, policy lifecycle, evidence review, small-screen and keyboard regressions plus an opt-in Firefox/WebKit configuration. The command palette test waits for the mounted shortcut handler. Browser tests pace fresh contexts and report HTTP 429s; production limits are unchanged.
+
+**Upgrade note:** no new Prisma migration or default remote connection. Employee access requires a separate frontend build and Audit configuration. Do not use a legacy reset procedure on a mixed-data organization. Live assistant access, employee evidence submission and cross-client review remain [planned](docs/architecture/platform-interfaces/delivery.md).
+
 ### Security
 
 #### Platform Hardening Follow-Ups — May 2026

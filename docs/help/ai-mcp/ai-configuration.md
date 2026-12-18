@@ -61,9 +61,7 @@ Before enabling AI:
 
 ## MCP packages
 
-The packages under `mcp-servers/` are not started by the default Docker Compose stack. They require separate build, runtime, transport, and credential configuration.
-
-Do not describe MCP tools as available in the default application unless your deployment separately runs and connects them.
+The standard Controls image includes the [MCP servers](mcp-servers.md). Check **Settings → MCP** for runtime status and organization credentials. A running process does not establish provider access. Configuring the AI assistant does not connect an external client to your audit records.
 
 ## Verify real-provider use
 

@@ -2,7 +2,15 @@
 
 [Architecture](README.md) · [Pilot contracts](audit-evidence.md) · [Release gates](delivery.md)
 
-Proposed controls for inbound integrations. A tool is available only where the deployment, tenant, client, user and resource all permit it. A missing policy, ambiguous identity or unavailable authorization service denies access.
+## Boundaries in this branch
+
+- The [loopback process](../../../services/grc-mcp-gateway/src/main.ts) uses a fixed synthetic organization, two test subjects and one configured client. It advertises the test issuer, but cannot issue tokens, exchange them, revoke a stored connection or reach platform records.
+- The browser calls [Audit directly](../../API.md#employee-audit-requests). The shared JWT guard exposes verified token claims; Audit checks the first-party client, service audience, tenant, active membership and current assignment. There is no MCP-to-Audit token path.
+- The [Slack intake library](../../../services/grc-mcp-gateway/src/slack/dm-intake.ts) passes identifiers and a deduplication key to a caller-supplied receipt function. No app installation, HTTP handler, durable store or reply path is provided. A receipt is not permission to read data.
+
+See the [current settings](../../ENV_CONFIGURATION.md#employee-audit-reads) and [operator guide](operations.md). **Everything below describes the proposed connected deployment.** Do not use the client profiles as connection instructions for the loopback sandbox.
+
+A tool should be available only where the deployment, tenant, client, user and resource all permit it. A missing policy, ambiguous identity or unavailable authorization service must deny access.
 
 ## Remote MCP
 

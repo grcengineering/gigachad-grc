@@ -1,157 +1,39 @@
 # Audit Requests
 
-Audit requests track evidence and information needed during an audit. This guide covers creating, managing, and fulfilling audit requests.
+Use **My Audit Requests** to read your own assignments in the employee pilot. **Audit Requests** is a separate page for authorized audit staff.
 
-## Overview
+## My Audit Requests (opt-in, read-only)
 
-Requests help you:
-- Track what auditors need
-- Assign evidence collection tasks
-- Monitor completion status
-- Meet audit deadlines
+Sign in to the web app with your organization's Keycloak account. Dev Login, API keys and external auditor sessions do not work here. Your administrator must enable both the web view and the Audit service pilot for your organization, with the Audit module enabled.
 
-## Request Workflow
+- **Workspace audit:** Open **Settings → Workspaces** and use the request link on your workspace card, for example **My audit requests in Finance**. You must be an active member. Each link selects one workspace.
+- **Legacy organization-wide assignments:** Open **Audit → My Audit Requests** (`/my/audit-requests`). This works without a workspace only in single-workspace mode with no active workspace. Use **Choose workspace** if needed.
 
-```
-┌────────┐   ┌─────────────┐   ┌───────────┐   ┌──────────┐   ┌──────────┐
-│  Open  │──▶│ In Progress │──▶│ Submitted │──▶│ Reviewed │──▶│ Accepted │
-└────────┘   └─────────────┘   └───────────┘   └──────────┘   └──────────┘
-                                                     │
-                                                     ▼
-                                               ┌──────────┐
-                                               │ Rejected │
-                                               └──────────┘
-```
+Check the request number, title, status and due date. Earliest dates come first; requests without a due date come last. Select **Next requests** for more.
 
-## Viewing Requests
+Select a title to read the description and any requirement reference. **All my requests** returns to the first page. Paging and details keep the selected workspace.
 
-Navigate to **Audit → Audit Requests** to see all requests.
+Only evidence requests assigned directly to you on internal audits with the auditor portal disabled appear here. The view does not show attachments, private notes or resolved controls. You cannot comment, change status, upload, link or submit evidence here. Ask the audit owner how to respond.
 
-### Filters
-- **Audit**: Filter by specific audit
-- **Status**: Open, In Progress, etc.
-- **Assigned To**: Your requests
-- **Due Date**: Overdue, due this week
+### Missing requests or access errors
 
-### My Queue
-View requests assigned to you:
-1. Go to **Audit → Audit Requests**
-2. Click **My Requests** filter
+- **No audit requests assigned to you:** Confirm the workspace and ask the audit owner to check the assignment and audit type.
+- **Unable to load assigned requests:** Check your sign-in and workspace, then use **Try again**. If an old page link fails, reopen the first page from the workspace card. Reassignment or loss of access can make a saved detail link unavailable.
+- **No menu item:** Ask your administrator whether the pilot is enabled. A visible link alone does not grant access.
 
-## Creating Requests
+## Manage requests as audit staff
 
-### Single Request
-1. Open an audit
-2. Go to **Requests** tab
-3. Click **Create Request**
-4. Fill in:
-   - **Title**: Brief description
-   - **Description**: Detailed requirements
-   - **Control**: Related control (if any)
-   - **Assigned To**: Who should provide
-   - **Due Date**: When needed
-5. Click **Create**
+Open **Audit → Audit Requests**. Search by request title, request number or audit name. Filter by status or priority.
 
-### Bulk Create
-1. Click **Create Request** → **Bulk Create**
-2. Download CSV template
-3. Fill in request details
-4. Upload and review
-5. Create all requests
+### Create a request
 
-## Fulfilling Requests
+1. Select **New Request**, then choose the audit, category and priority.
+2. Enter a title and description. Include the requirement reference and due date where applicable.
+3. Select **Create Request**. Creation alone does not assign the request to an employee.
 
-### As the Assignee
-1. Find your assigned request
-2. Click to open details
-3. Review what's needed
-4. Gather evidence
-5. Upload files or link existing evidence
-6. Add notes explaining the evidence
-7. Click **Submit for Review**
+### Review a request
 
-### Uploading Evidence
-- Drag and drop files
-- Or click to browse
-- Add description for each file
-- Link to existing evidence items
-
-## Request Review
-
-### As the Reviewer
-1. Open submitted request
-2. Review provided evidence
-3. Check against requirements
-4. Choose action:
-   - **Accept**: Evidence is sufficient
-   - **Reject**: Need more/different evidence
-5. Add review notes
-
-### Rejection Handling
-If rejected:
-1. Review rejection notes
-2. Gather additional evidence
-3. Re-submit request
-
-## Request Details
-
-Click any request to see:
-
-### Information
-- Request details
-- Assignment and dates
-- Related control/framework
-
-### Evidence
-- Uploaded files
-- Linked evidence items
-- Evidence history
-
-### Activity
-- Status changes
-- Comments
-- Review history
-
-## Communication
-
-### Comments
-Add comments to discuss requests:
-1. Open request detail
-2. Scroll to **Comments**
-3. Type your message
-4. Click **Post**
-
-### Notifications
-Automatic notifications for:
-- New assignment
-- Due date approaching
-- Status changes
-- New comments
-
-## Bulk Actions
-
-### Select Multiple
-1. Check boxes on request list
-2. Click **Bulk Actions**
-3. Choose action:
-   - Reassign
-   - Change due date
-   - Mark as in progress
-
-## Reporting
-
-### Request Status Report
-Shows:
-- Total requests by status
-- Overdue requests
-- Completion rate
-- Average response time
-
-### Export
-Export request data:
-1. Apply filters
-2. Click **Export**
-3. Download CSV
+Open the request to review **Request Details**, the **Evidence** list and **Comments**. Use **Add Comment** to explain a decision. If authorized, use the status selector to update progress. Changing status does not attach a file.
 
 ## Best Practices
 

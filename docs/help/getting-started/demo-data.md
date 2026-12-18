@@ -1,14 +1,11 @@
 # Demo data
 
-The controls service can seed persistent sample records into a development organization.
+Use a disposable local organization to try persistent sample records and files. Reset removes a tracked import, not everything in the organization.
 
 ## Availability
 
-- Available only when the backend runs in `development` or `test`.
-- Admin-only.
-- Not loaded automatically.
-- No active in-app load/reset button exists on this revision.
-- Disabled in production.
+- Load and reset require an administrator and a development or test backend. They are disabled in production.
+- Startup does not import records. Use the Controls API; there is no settings button.
 
 Demo seed data is different from AI mock mode and frontend stubs.
 
@@ -18,7 +15,7 @@ Demo seed data is different from AI mock mode and frontend stubs.
 ./start.sh
 ```
 
-Use `https://localhost` and Dev Login. The local Compose stack enables development authentication; production deployments do not.
+Open `https://localhost` and use Dev Login. The curl examples rely on the local development guard, not your browser session. Use `-k` only with this local self-signed certificate.
 
 ## Check status
 
@@ -26,26 +23,23 @@ Use `https://localhost` and Dev Login. The local Compose stack enables developme
 curl -k https://localhost/api/seed/status
 ```
 
-The response reports whether demo data is loaded, whether the organization already contains data, and a current summary.
+- `demoDataLoaded` indicates a previous load. It does not guarantee reset is possible.
+- `hasExistingData` checks controls, vendors, employees and non-deleted frameworks. It is not a complete inventory.
+- `dataSummary` counts selected records across the organization. It is not a deletion preview.
 
 ## Load
+
+If either flag is true or you see unfamiliar records, stop and confirm the target. Otherwise:
 
 ```bash
 curl -k -X POST https://localhost/api/seed/load-demo
 ```
 
-The implementation creates related sample data across several modules. Exact record counts can change and are not part of the API contract.
-
-Loading fails when:
-
-- the caller is not an admin;
-- demo mutations are disabled in production;
-- demo data is already loaded; or
-- existing organization data conflicts with a safe seed operation.
+Recheck status for `demoDataLoaded: true`. Sample audits do not enable the separate [My Audit Requests pilot](../audit/requests.md).
 
 ## Reset
 
-Reset organization data only when it is disposable:
+Back up anything you need first. Edits to imported records can be lost. Reset uses the record IDs and original file keys recorded in the current organization's load audit event. It leaves users, permission groups, unrelated records and the separate test organization's fixtures in place.
 
 ```bash
 curl -k -X POST https://localhost/api/seed/reset \
@@ -53,42 +47,25 @@ curl -k -X POST https://localhost/api/seed/reset \
   -d '{"confirmationPhrase":"DELETE ALL DATA"}'
 ```
 
-The confirmation phrase is exact.
+Use the exact phrase shown. After success, check for `demoDataLoaded: false`; counts need not be zero. Original file cleanup happens after the database commit. Ask the operator to review any cleanup warnings.
 
-To remove the entire local Compose environment, including volumes and generated `.env`:
-
-```bash
-./start.sh reset
-```
-
-## Authentication
-
-The local development guard supplies the default development admin. The `x-dev-user-id` override is a test fixture mechanism, not a documented client authentication scheme.
-
-Production API calls require the configured JWT or API-key authentication path. Seed mutations remain unavailable regardless of credentials when `NODE_ENV=production`.
+**Do not confuse this with `./start.sh reset`.** That command removes Compose volumes and `.env` after confirmation, including non-demo data. Use `./start.sh stop` to keep data.
 
 ## Troubleshooting
 
-### The app has no Demo Data settings section
+- **Forbidden (403):** Check local development authentication, admin access and the exact reset phrase.
+- **Load conflict (409):** Check status. Reuse an existing demo or start in a fresh isolated environment. Reset cannot clear unrelated data.
+- **No tracked import or invalid manifest (409):** Older imports may lack a usable load audit event. Ask the operator to check it. Do not edit flags or force a reset.
+- **Records missing or in use (409):** The database reset rolls back. Ask the owner to review dependencies such as a runbook linked to an imported process before retrying.
 
-That is expected on this revision. Use the API commands above.
+### Records or previews do not appear
 
-### The request returns forbidden
-
-Confirm the controls service runs with `NODE_ENV=development` and that local Dev Login is active.
-
-### Data is already present
-
-Use the status endpoint. Do not reset an organization until its data has been backed up or declared disposable.
-
-### Records do not appear
-
-Check:
+Sample screenshots are one-pixel PNG placeholders. For a visible preview, open a sample PDF in **Data → Policies**. If records or files are missing, check service health and logs before retrying:
 
 ```bash
 docker compose ps
-docker compose logs controls
-curl http://localhost:3001/health
+docker compose logs controls rustfs
+curl -k https://localhost/api/seed/status
 ```
 
 Refresh the application at `https://localhost`, not the direct frontend port.

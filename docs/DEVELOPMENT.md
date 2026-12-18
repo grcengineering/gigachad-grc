@@ -20,13 +20,17 @@
 
 ### Required Software
 
-| Software       | Version  | Purpose                           |
-| -------------- | -------- | --------------------------------- |
-| Node.js        | 20.x LTS | Runtime for services and frontend |
-| npm            | 10.x     | Package management                |
-| Docker         | 24.x+    | Container runtime                 |
-| Docker Compose | 2.x      | Container orchestration           |
-| Git            | 2.x      | Version control                   |
+For the app alone, follow [Quick start](QUICK_START.md) (Docker, Git, Bash
+and OpenSSL; no host Node.js). For workspace development, use `.nvmrc` and
+the same Node version as PR validation. The root engine range is `>=22.22.3 <23`.
+
+| Software       | Version | Purpose                           |
+| -------------- | ------- | --------------------------------- |
+| Node.js        | 22.22.3 | Runtime for services and frontend |
+| npm            | 10.x    | Package management                |
+| Docker         | 24.x+   | Container runtime                 |
+| Docker Compose | 2.x     | Container orchestration           |
+| Git            | 2.x     | Version control                   |
 
 ### Optional but Recommended
 
@@ -57,61 +61,76 @@
 
 ## Quick Start
 
-### 1. Clone and Setup
+### 1. Select the QA branch
+
+The gateway, employee reads and regression changes below are on
+`fix/platform-interfaces-qa`. A checkout of `main` alone is not equivalent.
 
 ```bash
-# Clone repository
-git clone https://github.com/grcengineering/gigachad-grc.git
+git clone --branch fix/platform-interfaces-qa https://github.com/grcengineering/gigachad-grc.git
 cd gigachad-grc
-
-# Copy environment file
-cp deploy/env.example .env
-
-# Install root dependencies
-npm install
+git branch --show-current
 ```
 
-### 2. Start Infrastructure
+For an existing clone, see [switching branches](../GETTING_STARTED.md#2-clone-and-start).
+Run the following commands from the repository root unless indicated otherwise.
+
+### 2. Install workspaces for source development
+
+Use one root install and the committed `package-lock.json`. Do not install
+dependencies separately under `frontend` or `services/*`. No `NODE_PATH`
+override is needed. If you use nvm, run `nvm install` and `nvm use` first.
 
 ```bash
-# Start all services
-docker compose up -d
-
-# Wait for services to be healthy
-docker compose ps
+node --version
+npm --version
+npm ci --ignore-scripts
 ```
 
-### 3. Initialize Database
-
-The Docker controls entrypoint initializes the single shared schema at
-`services/shared/prisma/schema.prisma` using the committed migration chain, then
-applies the BC/DR migration. Do not run a separate migration from every service.
-
-For an intentional host-side development schema sync:
+For frontend-only work or the [synthetic smoke test](#synthetic-mcp-smoke-test),
+the install is enough. Before compiling or testing the six application APIs:
 
 ```bash
-npm --workspace @gigachad-grc/controls run prisma:push
+npm run db:generate
+npm run build --workspace @gigachad-grc/shared
 ```
 
-### 4. Start Frontend
+`.npmrc` disables lifecycle scripts. `db:generate` explicitly generates the
+Prisma client from the shared schema; it does not migrate a database. The
+shared workspace exports its compiled `dist` files. To also install the
+checked-in Git hooks, use `npm run setup` in place of `npm run db:generate`;
+the shared build is still required.
+
+### 3. Start the application when needed
+
+For the complete local stack (including the frontend):
 
 ```bash
-cd frontend
-npm install
-npm run dev
+./start.sh
+./start.sh status
+curl -fsS http://localhost:3001/health
 ```
 
-### 5. Access Application
+`start.sh` creates missing `.env` credentials and a local TLS certificate.
+It preserves an existing `.env`; do not copy placeholders over it. The Controls
+entrypoint applies the committed migrations for `services/shared/prisma/schema.prisma`
+and then the BC/DR SQL. Do not migrate per service or run `prisma:push` as
+part of startup. Neither pilot requires a new migration.
 
-| Service                               | URL                    | Credentials                       |
-| ------------------------------------- | ---------------------- | --------------------------------- |
-| Application (Docker flow)             | https://localhost      | Dev Login                         |
-| Vite frontend (host development only) | http://localhost:3000  | Dev Login when explicitly enabled |
-| Traefik Dashboard                     | Disabled by default    | Requires explicit local flags     |
-| Keycloak Admin                        | https://auth.localhost | Values in `.env`                  |
-| RustFS Console                        | http://localhost:9001  | Values in `.env`                  |
-| PostgreSQL                            | localhost:5433         | Values in `.env`                  |
-| Redis                                 | localhost:6380         | Value in `.env`                   |
+Use [Getting started](../GETTING_STARTED.md) for optional demo data. The
+default stack does not start `grc-mcp-gateway` or enable employee reads.
+
+### 4. Access Application
+
+| Service                               | URL                    | Credentials                   |
+| ------------------------------------- | ---------------------- | ----------------------------- |
+| Application (Docker flow)             | https://localhost      | Dev Login                     |
+| Vite (after stopping Docker frontend) | http://localhost:3000  | Dev Login in development mode |
+| Traefik Dashboard                     | Disabled by default    | Requires explicit local flags |
+| Keycloak Admin                        | https://auth.localhost | Values in `.env`              |
+| RustFS Console                        | http://localhost:9001  | Values in `.env`              |
+| PostgreSQL                            | localhost:5433         | Values in `.env`              |
+| Redis                                 | localhost:6380         | Value in `.env`               |
 
 ---
 
@@ -130,7 +149,7 @@ gigachad-grc/
 │       └── 04-junction-tables.sql
 │
 ├── deploy/                    # Deployment files
-│   ├── env.example           # Environment template
+│   ├── prisma-migrate-safe.sh # Committed migration wrapper
 │   ├── preflight-check.sh    # Pre-deployment checks
 │   ├── db-migrate.sh         # Database migration script
 │   ├── backup.sh             # Backup script
@@ -143,7 +162,7 @@ gigachad-grc/
 ├── docs/                      # Documentation
 │   ├── ARCHITECTURE.md
 │   ├── API.md
-│   ├── CONFIGURATION.md
+│   ├── ENV_CONFIGURATION.md
 │   ├── DEPLOYMENT.md
 │   └── DEVELOPMENT.md
 │
@@ -166,18 +185,17 @@ gigachad-grc/
 │   └── traefik.yml           # Traefik configuration
 │
 ├── scripts/                   # Utility scripts
-│   ├── seed-database.ts      # Database seeding
-│   └── import-*.ts           # Data import scripts
+│   └── validate-docs.mjs     # Operational documentation checks
 │
 ├── services/                  # Backend microservices
 │   ├── shared/               # Shared libraries
+│   │   ├── prisma/           # Shared schema.prisma and migrations/
 │   │   └── src/
 │   │       ├── auth/         # Auth utilities
 │   │       ├── cache/        # Caching
 │   │       ├── filters/      # Exception filters
 │   │       ├── health/       # Health checks
-│   │       ├── middleware/   # Middleware
-│   │       └── prisma/       # Prisma module
+│   │       └── middleware/   # Middleware
 │   │
 │   ├── controls/             # Controls service
 │   │   ├── src/
@@ -185,8 +203,6 @@ gigachad-grc/
 │   │   │   ├── evidence/    # Evidence module
 │   │   │   ├── assets/      # Assets module
 │   │   │   └── main.ts
-│   │   ├── prisma/
-│   │   │   └── schema.prisma
 │   │   ├── Dockerfile
 │   │   └── package.json
 │   │
@@ -194,7 +210,8 @@ gigachad-grc/
 │   ├── policies/             # Policies service
 │   ├── tprm/                 # TPRM service
 │   ├── trust/                # Trust service
-│   └── audit/                # Audit service
+│   ├── audit/                # Audit service, including employee reads
+│   └── grc-mcp-gateway/      # Standalone synthetic sandbox, not in Compose
 │
 ├── terraform/                 # Infrastructure as Code
 │   └── modules/              # Terraform modules
@@ -210,36 +227,102 @@ gigachad-grc/
 
 ## Local Development
 
-### Development Mode
+### Run Vite against Docker APIs
+
+After `./start.sh`, keep the six APIs running and free port 3000. Otherwise
+the Docker frontend already owns it and Vite may silently choose another port.
 
 ```bash
-# Start infrastructure only
-docker compose up -d postgres redis keycloak rustfs traefik
-
-# Start services in watch mode (separate terminals)
-cd services/controls && npm run start:dev
-cd services/frameworks && npm run start:dev
-# ... repeat for other services
-
-# Start frontend
-cd frontend && npm run dev
+docker compose stop frontend
+VITE_ENABLE_DEV_STUBS=false npm run dev --workspace @gigachad-grc/frontend -- --strictPort
 ```
 
-### Hot Reloading
+Open `http://localhost:3000` for Vite HMR. Leave `VITE_API_URL` empty so
+`frontend/vite.config.ts` proxies requests to the local APIs. For example,
+`/api/audit-requests` goes to Audit on 3007 and `/api/mcp` to Controls on 3001. Use `frontend/.env.local` for Vite overrides; set `VITE_ENABLE_DEV_STUBS=true`
+only for isolated UI work, never for API or persistence checks. Stop Vite
+before `docker compose start frontend` to restore the HTTPS app.
 
-- **Frontend**: Vite HMR (automatic)
-- **Backend**: NestJS watch mode (`npm run start:dev`)
-- **Database**: Prisma Studio (`npx prisma studio`)
+### Run a service on the host
 
-### Environment Overrides
-
-Create `.env.local` for local overrides:
+Run the workspace setup first. The root `.env` is not automatically loaded
+by host workspace scripts. For Audit, export the host `DATABASE_URL` generated
+by `start.sh` (port 5433, not `postgres:5432`) in the service terminal. For
+services using Redis, the host port is 6380. With Vite running, switch Audit
+from Docker to Nest watch mode:
 
 ```bash
-# .env.local
-LOG_LEVEL=debug
-RATE_LIMIT_ENABLED=false
+docker compose stop audit
+NODE_ENV=development npm run start:dev --workspace @gigachad-grc/audit
 ```
+
+Vite targets port 3007 directly. Traefik and Docker nginx still target the
+container, not the host process. Stop the watcher and run `docker compose start audit`
+to switch back. Use `npm run watch --workspace @gigachad-grc/shared` in
+another terminal when editing shared code.
+
+### Synthetic MCP smoke test
+
+```bash
+npm test --workspace @gigachad-grc/grc-mcp-gateway
+```
+
+This builds TypeScript and runs `node --test`, not Jest. The SDK test uses
+ephemeral signing keys and temporary loopback listeners. It calls
+`list_my_audit_requests` at `/mcp` and checks `REQ-001` versus `REQ-002` for
+two synthetic identities. No Compose, Prisma, shared build, live issuer or
+vendor account is required. Do not pass `--runInBand` or set sandbox flags
+for this test.
+
+The standalone CLI exits without listening by default. Only an explicitly
+configured development/test sandbox (`GRC_MCP_SYNTHETIC=true` plus the
+[issuer and fixture settings](../services/grc-mcp-gateway/README.md)) binds
+`127.0.0.1:3100`. Do not expose it publicly. It cannot read Audit, access
+the platform database or manage local stdio servers through `/api/mcp`.
+The Slack DM adapter has no live route or delivery.
+
+### Employee audit reads
+
+Use a nonproduction tenant with real first-party authentication. This is
+a separate web → Audit → PostgreSQL path. No gateway token, API key, Dev
+Login, development header or external auditor session authorizes it.
+
+1. Enable `audit` in the active organization's `settings.enabledModules`.
+   Set `GRC_EMPLOYEE_READS_ENABLED=true` and `GRC_EMPLOYEE_READS_ORGS` to
+   an explicit comma-separated list of organization UUIDs on the Audit
+   process. Without the flag the endpoint returns 404. Set a strong shared
+   `GRC_EMPLOYEE_READS_CURSOR_SECRET` across replicas for stable pagination.
+2. Configure Keycloak to issue an unexpired RS256 access token with
+   `typ=Bearer`, `organization_id`, `azp=grc-frontend` (or Audit's
+   `GRC_EMPLOYEE_WEB_CLIENT_ID`) and `aud` including `grc-services`. The
+   issuer must match Audit's `${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}`. Map the
+   subject to an active local employee with an assigned internal, non-portal
+   evidence request.
+3. Build the frontend for the test environment with the matching Keycloak
+   settings and Dev Login off. For example, after configuring `VITE_KEYCLOAK_URL`,
+   `VITE_KEYCLOAK_REALM` and `VITE_KEYCLOAK_CLIENT_ID`:
+
+   ```bash
+   VITE_ENABLE_DEV_AUTH=false VITE_GRC_EMPLOYEE_READS_ENABLED=true npm run build --workspace @gigachad-grc/frontend
+   ```
+
+   Serve `frontend/dist` behind the test environment's API routing.
+   The Vite dev server selects dev auth, and the stock Compose file and
+   frontend Dockerfile do not pass the pilot switches through. Editing only
+   the root `.env` or setting a runtime variable on nginx is insufficient.
+
+4. Sign in through Keycloak and open **Audit → My Audit Requests**. For a
+   workspace use its card link, `/my/audit-requests?workspace=<id>`. The UI
+   sends `X-Workspace-Id` to `GET /api/audit-requests/self` and
+   `GET /api/audit-requests/self/:id`. Audit checks membership and assignment
+   on each read. Omitting the header is only for legacy organization-wide
+   requests in single-workspace mode with no active workspaces.
+
+Neither pilot submits evidence. The Controls eligibility policy is tested
+separately; the detail view does not resolve controls or list eligible files.
+See the [platform design](architecture/platform-interfaces/README.md) and
+[operations guide](architecture/platform-interfaces/operations.md) for scope
+and rollout checks.
 
 ---
 
@@ -248,33 +331,22 @@ RATE_LIMIT_ENABLED=false
 ### Stack
 
 - **Framework**: React 18 with TypeScript
-- **Build Tool**: Vite 5
+- **Build Tool**: Vite 8
 - **Styling**: TailwindCSS
 - **State**: TanStack Query (React Query)
-- **Forms**: React Hook Form + Zod
-- **Routing**: React Router v6
+- **Routing**: React Router v7
 - **UI Components**: Headless UI
 
 ### Commands
 
 ```bash
-cd frontend
-
-# Development server
-npm run dev
-
-# Type checking
-npm run typecheck
-
-# Linting
-npm run lint
-
-# Build
-npm run build
-
-# Preview production build
-npm run preview
+npm run build:typecheck --workspace @gigachad-grc/frontend
+npm run lint --workspace @gigachad-grc/frontend
+npm run build --workspace @gigachad-grc/frontend
+npm run preview --workspace @gigachad-grc/frontend
 ```
+
+Preview serves the built assets, not the development API proxy.
 
 ### Adding a New Page
 
@@ -302,10 +374,14 @@ export default function NewFeature() {
 }
 ```
 
-2. Add route in `src/App.tsx`:
+2. Follow the lazy-loaded page pattern in `src/App.tsx`. Declare the import
+   at module scope and add the route inside the existing route tree:
 
 ```tsx
-<Route path="new-feature" element={<NewFeature />} />
+const NewFeature = lazy(() => import('./pages/NewFeature'));
+
+// Inside the route tree:
+<Route path="new-feature" element={<NewFeature />} />;
 ```
 
 3. Add navigation in `src/components/Layout.tsx`:
@@ -342,7 +418,7 @@ interface MyComponentProps {
 
 ### Stack
 
-- **Framework**: NestJS 10
+- **Framework**: NestJS 11
 - **ORM**: Prisma
 - **Validation**: class-validator
 - **Documentation**: Swagger/OpenAPI
@@ -359,17 +435,11 @@ services/controls/
 │   │   ├── controls.module.ts
 │   │   ├── controls.controller.ts
 │   │   ├── controls.service.ts
-│   │   ├── dto/
-│   │   │   ├── create-control.dto.ts
-│   │   │   └── update-control.dto.ts
-│   │   └── entities/
-│   │       └── control.entity.ts
+│   │   └── dto/
+│   │       └── control.dto.ts
 │   │
 │   └── prisma/
 │       └── prisma.module.ts
-│
-├── prisma/
-│   └── schema.prisma        # Database schema
 │
 ├── package.json
 ├── tsconfig.json
@@ -379,12 +449,9 @@ services/controls/
 ### Creating a New Module
 
 ```bash
-cd services/controls
-
-# Generate module, controller, service
-nest g module features/new-feature
-nest g controller features/new-feature
-nest g service features/new-feature
+npm exec --workspace @gigachad-grc/controls -- nest g module features/new-feature
+npm exec --workspace @gigachad-grc/controls -- nest g controller features/new-feature
+npm exec --workspace @gigachad-grc/controls -- nest g service features/new-feature
 ```
 
 ### DTO Validation
@@ -458,11 +525,15 @@ export class NewFeatureService {
 
 ### Prisma Commands
 
+For database access, explicitly set `DATABASE_URL` in your shell and check
+the target before using Studio or pushing a schema. Generation alone does
+not apply schema changes.
+
 ```bash
-# Generate clients from the shared schema
+# Generate the client from the shared schema
 npm run db:generate
 
-# Synchronize a disposable development database
+# Only for a separate disposable database, not the migrated Compose stack
 npm --workspace @gigachad-grc/controls run prisma:push
 
 # Open Prisma Studio with the shared schema
@@ -512,43 +583,78 @@ model Evidence {
 
 ## Testing
 
+After [workspace setup](#2-install-workspaces-for-source-development),
+`npm test` at the root runs each workspace's `test` script where present.
+It does not start Docker, run Playwright or invoke the optional PostgreSQL
+test. Use workspace selectors for a focused run; runner flags differ.
+
 ### Frontend Testing
 
 ```bash
-cd frontend
-
-# Run tests
-npm test
-
-# Watch mode
-npm test -- --watch
-
-# Coverage
-npm test -- --coverage
+npm test --workspace @gigachad-grc/frontend
+npm test --workspace @gigachad-grc/frontend -- MyAuditRequests
+npm run test:watch --workspace @gigachad-grc/frontend
+node --test tests/routing-config.test.mjs tests/framework-routing-config.test.mjs
 ```
+
+Frontend unit tests use Vitest. The last command checks routing configuration
+with Node's test runner, without starting services.
 
 ### Backend Testing
 
-All six services (`controls`, `frameworks`, `audit`, `policies`,
-`tprm`, `trust`) now have Jest wired with the same scripts. Run from
-the workspace root or per-service:
+All six application APIs use Jest. Use `npm test --workspace <name> -- --runInBand`
+for a serial run. Frameworks lacks the `test:ci`, `test:watch` and `test:cov`
+shortcuts. Shared runs a selected suite. The [gateway](#synthetic-mcp-smoke-test)
+uses a separate build and Node test command in the PR matrix.
 
 ```bash
-# Per service
-cd services/<service>
-npm test                # one-shot
-npm run test:watch      # watch mode
-npm run test:ci         # CI flags (--ci --runInBand)
-npm run test:cov        # with coverage (controls only by default)
-
-# All services from the repo root
-for svc in controls frameworks audit policies tprm trust; do
-  (cd services/$svc && npm test) || break
-done
+npm test --workspace @gigachad-grc/shared
+npm run build --workspace @gigachad-grc/audit
+npm run test:ci --workspace @gigachad-grc/audit
+npm test --workspace @gigachad-grc/controls -- --runInBand audit-eligibility
+npm test --workspace @gigachad-grc/grc-mcp-gateway
 ```
 
-The CI `backend` matrix runs `npm test --if-present` in every service —
-adding a new service or a new spec is picked up automatically.
+For the additional QA fixes, cover demo import/reset, risk ID allocation,
+runbook reordering, policy deletion and retention, and local MCP process
+restarts:
+
+```bash
+npm test --workspace @gigachad-grc/controls -- --runInBand seed.service risk.service runbooks retention.service mcp-client.service
+npm test --workspace @gigachad-grc/policies -- --runInBand policies.service policies.controller
+```
+
+**Optional PostgreSQL isolation test:** After building Audit, use an empty,
+disposable PostgreSQL 16 database named `grc_employee_test` on `127.0.0.1`
+initialized with the shared Prisma schema. Explicitly export
+`GRC_AUDIT_TEST_DATABASE_URL` with its `postgresql://` URL, then run:
+
+```bash
+node --test services/audit/test/self-requests.postgres.test.mjs
+```
+
+This test rolls back its fixtures and skips without the explicit URL. It
+does not fall back to `DATABASE_URL`.
+
+### Browser regression
+
+Use [Vite against Docker APIs](#run-vite-against-docker-apis) with stubs off
+and a disposable demo organization. Follow the [QA checklist](QA_TESTING_CHECKLIST.md)
+for load → reset → reload **before** running tests that modify fixtures.
+Run the two Playwright commands sequentially; they share one demo account.
+
+```bash
+npx playwright install chromium firefox webkit
+npx playwright test --project=chromium --grep-invert 'clean stack release gate' --workers=2
+npx playwright test --config=playwright.compat.config.ts
+```
+
+Set `PLAYWRIGHT_BASE_URL` if Vite is not on `http://localhost:3000`. The
+compatibility suite runs selected specs on Firefox and WebKit. Use the
+`tests/functional.ts` fixture for functional specs: it spaces out page
+creation and fails on HTTP 429. The clean-stack gate uses a separate
+deployment and config. Dev Login browser runs do not verify the employee
+Keycloak flow.
 
 ### Test Patterns
 
@@ -605,9 +711,8 @@ describe('ControlsService', () => {
 ### Enable Debug Mode
 
 ```bash
-# Start service with debugging
-cd services/controls
-npm run start:debug
+# With the host environment configured and Docker Controls stopped
+npm run start:debug --workspace @gigachad-grc/controls
 ```
 
 ### Logging
@@ -630,11 +735,8 @@ export class MyService {
 
 ### Database Queries
 
-```bash
-# Log all SQL queries
-DATABASE_URL="postgresql://...?debug=true"
-
-# Or in Prisma
+```typescript
+// Enable query logging only for local debugging.
 const prisma = new PrismaClient({
   log: ['query', 'info', 'warn', 'error'],
 });
@@ -646,40 +748,10 @@ const prisma = new PrismaClient({
 
 ### ESLint Configuration
 
-The project uses ESLint v9 with flat config format (`eslint.config.js`):
-
-```javascript
-// eslint.config.js (root - for backend/services)
-import eslint from '@eslint/js';
-import tseslint from 'typescript-eslint';
-import eslintConfigPrettier from 'eslint-config-prettier';
-import globals from 'globals';
-
-export default [
-  eslint.configs.recommended,
-  ...tseslint.configs.recommended,
-  eslintConfigPrettier,
-  {
-    languageOptions: {
-      globals: { ...globals.node },
-    },
-    rules: {
-      '@typescript-eslint/explicit-function-return-type': 'off',
-      '@typescript-eslint/no-explicit-any': 'warn',
-    },
-  },
-];
-```
-
-For the frontend, the config additionally includes React plugins:
-
-```javascript
-// frontend/eslint.config.js
-import globals from 'globals';
-import reactHooks from 'eslint-plugin-react-hooks';
-import reactRefresh from 'eslint-plugin-react-refresh';
-// ... (see frontend/eslint.config.js for full config)
-```
+Root `npm run lint` uses ESLint 9 and `eslint.config.mjs`. The frontend
+workspace uses ESLint 8 with `frontend/.eslintrc.cjs`; run its own `lint`
+script. Check service scripts before running them: Controls and Frameworks
+lint with `--fix`.
 
 ### Prettier Configuration
 
@@ -710,14 +782,9 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 
 ### Branch Strategy
 
-```
-main          # Production-ready code
-├── develop   # Integration branch
-│   ├── feature/add-export     # Feature branches
-│   ├── feature/risk-scoring
-│   └── fix/evidence-upload
-└── release/v1.2.0             # Release branches
-```
+Base follow-up work for this QA revision on `fix/platform-interfaces-qa`.
+To inspect the branch delta against the same repository's `main`, use
+`git diff --stat origin/main...HEAD` (adjust the remote name as needed).
 
 ### Commit Messages
 
@@ -752,7 +819,7 @@ refactor(risks): extract calculation service
 
 ### Pull Request Process
 
-1. Create feature branch from `develop`
+1. Create a feature branch from the intended base
 2. Make changes and commit
 3. Push branch and create PR
 4. Request review
@@ -761,24 +828,9 @@ refactor(risks): extract calculation service
 
 ### Pre-commit Hooks
 
-```bash
-# Install husky
-npm install husky lint-staged --save-dev
-
-# Setup hooks
-npx husky install
-npx husky add .husky/pre-commit "npx lint-staged"
-```
-
-```json
-// package.json
-{
-  "lint-staged": {
-    "*.{ts,tsx}": ["eslint --fix", "prettier --write"],
-    "*.{json,md}": ["prettier --write"]
-  }
-}
-```
+Husky and lint-staged are already root dependencies. Run `npm run prepare`
+after installation if you did not use `npm run setup`. The existing
+`.husky/pre-commit` runs lint-staged and additional checks.
 
 ---
 
@@ -786,34 +838,13 @@ npx husky add .husky/pre-commit "npx lint-staged"
 
 ### Common Issues
 
-**Port already in use**:
-
-```bash
-lsof -i :3000
-kill -9 <PID>
-```
-
-**Docker issues**:
-
-```bash
-docker compose down -v
-docker system prune -a
-docker compose up -d --build
-```
-
-**Prisma issues**:
-
-```bash
-rm -rf node_modules/.prisma
-npx prisma generate
-```
-
-**Node modules issues**:
-
-```bash
-rm -rf node_modules package-lock.json
-npm install
-```
+- **Port in use:** Check `docker compose ps` and `lsof -i :3000`. Stop the
+  corresponding container before starting the host process.
+- **Docker startup:** Check `./start.sh status` and `./start.sh logs`. Keep
+  existing volumes and credentials together; `./start.sh reset` deletes both.
+- **Missing Prisma client or shared imports:** Verify Node and npm versions,
+  rerun `npm ci --ignore-scripts` at the root if needed, then `npm run db:generate`
+  and `npm run build --workspace @gigachad-grc/shared`. Keep the lockfile.
 
 ### Getting Help
 

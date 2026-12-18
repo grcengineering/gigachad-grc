@@ -15,6 +15,14 @@ This document describes the deployment artifacts that exist on this revision and
 
 There is no hosted service or one-click cloud deployment in this repository.
 
+## Platform interface branch
+
+Deploying this branch normally does **not** install a Slack app or a remote MCP server. There is no new public listener, Compose service, Helm workload or database migration for the pilot. Existing UI, retention and demo workflow changes do apply; read the [upgrade notes](UPGRADE.md#platform-interface-branch) before switching versions.
+
+- For the opt-in employee view, use the [nonproduction operator guide](architecture/platform-interfaces/operations.md). It requires both an Audit environment change and a different frontend build. A Compose `.env` file alone cannot enable it.
+- For the synthetic MCP experiment, use the [standalone workspace](../services/grc-mcp-gateway/README.md). Keep it on loopback and out of the deployment ingress. Tenant data and vendor clients are outside this sandbox.
+- For production, leave the pilots disabled. Review the [open release criteria](architecture/platform-interfaces/delivery.md#release-checklist) before planning any connected deployment.
+
 ## Local Docker Compose
 
 Use:
@@ -154,7 +162,7 @@ Deployment alone does not enable:
 - third-party connector APIs;
 - remote backup storage;
 - Sentry or another external APM service;
-- MCP servers; or
+- upstream provider access for the Controls-managed MCP tools; or
 - custom integration code execution.
 
 Each requires separate credentials, least-privilege scopes, outbound network access, and operational monitoring.

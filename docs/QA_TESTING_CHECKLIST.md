@@ -1,7 +1,6 @@
 # QA Testing Checklist
 
-**Version:** 1.0.0-beta  
-**Purpose:** Manual QA testing guide for critical user flows before public release
+**Purpose:** repeatable local regression checks and manual release scenarios. An unchecked scenario is not a passing result. For `fix/platform-interfaces-qa`, see the [dated verification record and exclusions](architecture/platform-interfaces/verification.md).
 
 ---
 
@@ -34,6 +33,9 @@ Before running QA tests:
 Use a disposable development database with demo fixtures, the six APIs, and Vite
 with `VITE_ENABLE_DEV_STUBS=false`. These tests create and modify records. Set
 `PLAYWRIGHT_BASE_URL` to the local frontend if it is not `http://localhost:3000`.
+The default here is a **Vite dev server with API proxies**, not the standalone
+Docker frontend port. Follow [local development](DEVELOPMENT.md#local-development)
+before running. The browser setup uses Dev Login, not a Keycloak employee.
 
 ```bash
 npx playwright install chromium firefox webkit
@@ -47,12 +49,25 @@ The compatibility configuration exercises Firefox and WebKit, including keyboard
 and small-viewport navigation, policy transitions and spreadsheet evidence.
 The separate clean-stack gate requires its own deployment configuration.
 
+## Lifecycle checks
+
 On a **fresh disposable** stack, also verify demo load → reset → reload before
 running tests that attach records to fixtures. Expect six processes, four plans,
 three exercises with date-matched labels and one Trust configuration after reload.
 Edited or pre-existing Trust settings must survive. Reset requires a tracked
 import; a legacy import without its manifest returns a conflict instead of
 guessing which data is disposable.
+
+1. **Demo import:** use the [tracked reset procedure](DEMO.md#remove-a-tracked-demo-import). Check database counts and original file keys after reset, then reload. Repeat with edited Trust settings and confirm the edits survive. A conflicting dependency should stop reset without removing unrelated records.
+2. **Policy versions:** upload two distinct test files to the same policy and confirm preview returns the second. Run [retention](API.md#policy-deletion-and-retention) in preview mode against a deliberately aged first version. No row or file should disappear. In an isolated fixture, simulate a storage failure and check the run reports an error and retains the failed version. Retry with storage restored; only the unreferenced old object should disappear. Run again and expect zero processed. Soft deletion is a separate operation.
+3. **Risk and continuity:** run [persistence tests](../tests/persistence.spec.ts). Confirm concurrent risk intake after deletion produces distinct, increasing numbers and runbook order survives a reload.
+4. **Browser workflows:** [workflow tests](../tests/workflows.spec.ts) check policy approval history through retirement and spreadsheet review across sheets, including an empty middle cell. [Responsive tests](../tests/responsive.spec.ts) check the skip link, mobile drawer, notification focus and policy statistics reuse.
+
+## Employee interface checks
+
+- Run the [synthetic SDK smoke test](../services/grc-mcp-gateway/README.md#local-smoke-test). Expect one test assignment per fixture and no external messages. This does not exercise the web API.
+- Follow the [Keycloak-backed walkthrough](architecture/platform-interfaces/operations.md#prepare-an-employee-web-pilot) with a test assignee. Compare workspace, request ID, status and date to the known fixture. Verify the detail and paging links retain the workspace. Distinguish an empty list from an unavailable service.
+- Rehearse [disablement](architecture/platform-interfaces/operations.md#disable-or-roll-back). Record each environment and any skipped checks. Live client flows belong to the [future release checklist](architecture/platform-interfaces/delivery.md#release-checklist).
 
 ## Test Suite 1: Authentication & Authorization
 

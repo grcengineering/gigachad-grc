@@ -1,16 +1,19 @@
 # Getting started with GigaChad GRC
 
-This guide covers the supported local evaluation flow on this revision.
+Use Docker Compose to evaluate the web app on `fix/platform-interfaces-qa`. The
+ordinary stack needs neither a host Node.js install nor an MCP client. It does
+not start the inbound MCP sandbox or enable employee audit reads.
 
 ## 1. Install prerequisites
 
 Install:
 
 - Docker Desktop or Docker Engine 24+;
-- Docker Compose v2; and
-- Git.
+- Docker Compose v2;
+- Git; and
+- Bash and OpenSSL for the startup and certificate scripts.
 
-Allocate at least 8 GB RAM, 4 CPU cores, and 10 GB free disk to Docker. Node.js is only required for local source development, not for the Docker flow below.
+Allocate at least 8 GB RAM, 4 CPU cores, and 10 GB free disk to Docker.
 
 Verify Docker:
 
@@ -22,11 +25,20 @@ docker info
 
 ## 2. Clone and start
 
+Select the branch explicitly. A default clone of `main` does not select the
+platform-interface and QA changes described here.
+
 ```bash
-git clone https://github.com/grcengineering/gigachad-grc.git
+git clone --branch fix/platform-interfaces-qa https://github.com/grcengineering/gigachad-grc.git
 cd gigachad-grc
+git branch --show-current
 ./start.sh
 ```
+
+In an existing clean clone, run `git fetch origin` and `git switch fix/platform-interfaces-qa`
+before `./start.sh`. If the branch is not local yet, use
+`git switch --track origin/fix/platform-interfaces-qa` instead. Replace `origin`
+with the remote for `grcengineering/gigachad-grc` if different.
 
 On first use, `start.sh` generates `.env`, creates a self-signed local certificate, builds the images, and starts the complete Compose stack.
 
@@ -65,7 +77,9 @@ https://localhost
 
 Accept the self-signed certificate warning, then click **Dev Login**.
 
-Do not use `http://localhost:3000` as the application URL. That port exposes the frontend container directly and does not provide gateway API routing.
+Use `https://localhost` for the full Traefik routing path. Docker also publishes
+the frontend's nginx server on `http://localhost:3000` for direct checks. That
+is not a host Vite server.
 
 ### Local access points
 
@@ -116,7 +130,9 @@ Check status:
 curl -k https://localhost/api/seed/status
 ```
 
-The seed endpoints use the local development admin, reject repeated loading into a populated organization, and are disabled in production. To reset demo data without deleting infrastructure:
+Load and reset require an admin and are disabled in production. Loading into a
+populated organization is refused. On a disposable development stack, remove
+the current organization's tracked demo import without deleting infrastructure:
 
 ```bash
 curl -k -X POST https://localhost/api/seed/reset \
@@ -124,11 +140,42 @@ curl -k -X POST https://localhost/api/seed/reset \
   -d '{"confirmationPhrase":"DELETE ALL DATA"}'
 ```
 
-See [Demo and sandbox guide](docs/DEMO.md).
+Despite the confirmation phrase, this is not a database wipe. A missing or
+invalid import manifest (including an untracked legacy import) returns a
+conflict. Do not use `./start.sh reset` as a substitute unless you intend to
+delete **all** local volumes and `.env`. See the [demo guide](docs/DEMO.md)
+and [QA checklist](docs/QA_TESTING_CHECKLIST.md) for load → reset → reload checks.
+
+## Optional platform-interface checks
+
+These are independent, off by default, and read-only. Neither submits evidence
+or connects a live Slack, Claude or Codex client.
+
+- **Synthetic MCP smoke test:** With Node 22.22.3 and npm 10, run the following
+  from the repository root. It builds the gateway and tests `list_my_audit_requests`
+  on temporary loopback listeners. The two test identities see `REQ-001` and
+  `REQ-002` respectively. No Docker, database, external issuer or credentials
+  are needed. This is separate from Controls' existing `/api/mcp` management API.
+
+  ```bash
+  npm ci --ignore-scripts
+  npm test --workspace @gigachad-grc/grc-mcp-gateway
+  ```
+
+- **My Audit Requests:** The web app reads assigned requests from Audit and
+  the platform database, not the synthetic gateway. It requires a separately
+  configured test tenant, Audit allowlist, frontend build flag and first-party
+  Keycloak access token. Dev Login and demo fixtures alone cannot authorize it.
+  Follow the [development guide](docs/DEVELOPMENT.md#employee-audit-reads).
+
+See the [gateway guide](services/grc-mcp-gateway/README.md) for the implemented
+pilot and the [platform design](docs/architecture/platform-interfaces/README.md)
+for planned capabilities.
 
 ## Local-only flags
 
-The canonical local Compose stack deliberately uses:
+Local Compose defaults the services to development and builds the frontend
+with Dev Login enabled. Vite's optional UI stubs are off by default:
 
 ```env
 NODE_ENV=development
@@ -136,7 +183,8 @@ VITE_ENABLE_DEV_AUTH=true
 VITE_ENABLE_DEV_STUBS=false
 ```
 
-For explicitly labeled AI mock output in non-production environments, add:
+For explicitly labeled AI mock output, set this in the nonproduction Controls
+process environment (the default Compose file does not forward it from `.env`):
 
 ```env
 AI_MOCK_MODE=true

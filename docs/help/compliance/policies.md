@@ -4,12 +4,7 @@ Policies define your organization's rules and standards for security and complia
 
 ## Overview
 
-The Policies module helps you:
-- Create and store policy documents
-- Track policy versions and approvals
-- Schedule periodic reviews
-- Map policies to controls and frameworks
-- Distribute policies to stakeholders
+Open **Data → Policies** to find a document in the Policy Center. Search by title, description, category, file name or tag. The list shows the version, status, owner and next review date. Select a policy to see its details.
 
 ## Policy Types
 
@@ -20,197 +15,25 @@ The Policies module helps you:
 | **Procedure** | Step-by-step instructions | Incident Response Procedure |
 | **Guideline** | Best practice recommendations | Remote Work Guidelines |
 
-## Viewing Policies
+## Upload a policy
 
-Navigate to **Data → Policies** to see all policies:
-
-### Filters
-- **Status**: Draft, Published, Archived
-- **Category**: Security domain
-- **Owner**: Policy owner
-- **Review Status**: Current, Due, Overdue
-
-### Columns
-- Policy ID and title
-- Version number
-- Status
-- Owner
-- Last reviewed date
-- Next review date
-
-## Creating a Policy
-
-### From Scratch
-1. Click **Create Policy**
-2. Enter basic information:
-   - **Policy ID**: Unique identifier (e.g., POL-001)
-   - **Title**: Policy name
-   - **Category**: Security domain
-   - **Owner**: Responsible person
-3. Write or paste policy content:
-   - Use the rich text editor
-   - Or upload a document (Word, PDF)
-4. Set review schedule:
-   - **Review Frequency**: Annual, Semi-Annual, etc.
-   - **Next Review Date**: When to review
-5. Click **Save as Draft** or **Publish**
-
-### From Template (via AI Assistant)
-Policy templates are available through the AI Assistant:
-1. Open the AI Assistant
-2. Ask to draft a policy (e.g., "Draft an Information Security Policy")
-3. The AI uses pre-built templates to generate content
-4. Review and customize the generated content
-5. Copy into a new policy
-6. Save and publish
-
-> **Note**: A direct "Use Template" button in the policy creation UI is planned for a future release. Currently, templates are accessed via the AI Assistant.
+1. Select **Upload Policy** and then **Choose File**, or drop one document into the upload area. Use PDF, DOC, DOCX or TXT up to 25 MiB.
+2. Check the suggested title, enter a description and confirm the category and version.
+3. Select **Upload Policy**. The new policy starts as a draft.
 
 ## Policy Lifecycle
 
-```
-┌─────────┐    ┌──────────┐    ┌───────────┐    ┌──────────┐
-│  Draft  │───▶│ In Review│───▶│ Published │───▶│ Archived │
-└─────────┘    └──────────┘    └───────────┘    └──────────┘
-     │              │               │
-     └──────────────┴───────────────┘
-           (Revision cycle)
-```
+If you have write access, use **Workflow Actions** to move a draft to **In Review**, then **Approved** and **Published**. Approval does not publish the document automatically. Check **Status History** for prior decisions.
 
-### Statuses
+- **New Version** uploads a revised document. Confirm the version number and add change notes. Review prior entries in **Version History**.
+- **Linked Controls → Link to Control** associates the policy with a control.
+- **Move to Retired** marks a published policy as no longer current while keeping it in the register.
 
-| Status | Description |
-|--------|-------------|
-| **Draft** | Work in progress, not visible to users |
-| **In Review** | Awaiting approval |
-| **Published** | Active and visible |
-| **Archived** | Superseded or no longer applicable |
+## Delete versus retire
 
-## Version Control
+Use **Delete Policy** and confirm only if you intend to remove the record from normal views. The service records the active organization user who deleted it. If deletion fails, ask an administrator to verify your account and permissions.
 
-Every policy maintains a complete version history:
-
-### Creating a New Version
-1. Open the published policy
-2. Click **Create New Version**
-3. Make your changes
-4. Increment version number
-5. Submit for review/approval
-6. Publish the new version
-
-### Viewing History
-1. Open any policy
-2. Go to **Version History** tab
-3. See all previous versions
-4. Download or compare versions
-
-### Comparison
-1. Click **Compare Versions**
-2. Select two versions
-3. View side-by-side differences
-
-## Review Process
-
-### Schedule Reviews
-When creating a policy, set:
-- **Review Frequency**: How often to review
-- **Next Review Date**: Target date
-- **Reviewers**: Who should review
-
-### Review Workflow
-1. **Notification**: Reviewers receive reminder
-2. **Review**: Reviewers read the policy
-3. **Feedback**: Submit comments or approve
-4. **Update**: Owner makes changes if needed
-5. **Publish**: Finalize the reviewed version
-
-### Overdue Reviews
-- Dashboard shows overdue policies
-- Automatic notifications to owners
-- Risk escalation for extended overdue
-
-## Approvals
-
-### Approval Workflow
-1. Policy owner submits for approval
-2. Designated approvers receive notification
-3. Approvers review and approve/reject
-4. Upon approval, policy is published
-
-### Multi-Level Approval
-Configure approval chains:
-- Department head first
-- Then legal review
-- Finally executive approval
-
-## Policy Distribution
-
-### Acknowledgment
-Track employee policy acknowledgments:
-1. Open policy detail
-2. View acknowledgment status in the **Acknowledgment** section
-3. See which employees have acknowledged
-4. Track completion rates
-
-> **Note**: The ability to send acknowledgment requests directly from the policy page is planned for a future release. Currently, acknowledgment tracking is managed through the Employee Compliance module.
-
-### Employee Access
-Employees can view published policies:
-- Through the main platform
-- Via the Trust Center (if enabled)
-- Through employee compliance module
-
-## Mapping Policies
-
-### To Controls
-Link policies to the controls they govern:
-1. Open policy detail
-2. Go to **Linked Controls** tab
-3. Click **Link Control**
-4. Select relevant controls
-
-### To Frameworks
-Show which framework requirements a policy addresses:
-1. Go to **Framework Mappings** tab
-2. Click **Add Mapping**
-3. Select framework and requirement
-
-## Policy Templates
-
-### Pre-Built Templates
-GigaChad GRC includes templates for:
-- Information Security Policy
-- Acceptable Use Policy
-- Data Classification Policy
-- Data Retention Policy
-- Incident Response Policy
-- Access Control Policy
-- Password Policy
-- Remote Work Policy
-- BYOD Policy
-- Vendor Management Policy
-
-### Custom Templates
-Custom template creation is planned for a future release. Currently, you can:
-- Use pre-built templates via the AI Assistant
-- Copy existing policies as a starting point for new ones
-
-## Search and Export
-
-### Search
-Find policies by:
-- Title or content
-- Category
-- Owner
-- Tags
-
-### Export
-1. Select policies (or select all)
-2. Click **Export**
-3. Choose format:
-   - PDF (formatted)
-   - Word (editable)
-   - CSV (metadata only)
+Deletion is not permanent file erasure. The current file and earlier versions remain in storage for [separate retention handling](../data/evidence-retention.md). Contact the records owner for disposal requirements.
 
 ## Best Practices
 
@@ -224,7 +47,7 @@ Find policies by:
 ### Maintenance
 - Review annually at minimum
 - Update for regulatory changes
-- Archive outdated policies
+- Retire outdated policies
 - Communicate changes to stakeholders
 
 ### Compliance

@@ -7,15 +7,15 @@ and is intended as a human-readable reference for administrators.
 > **Note:** This matrix shows default permissions. Actual effective permissions
 > may differ if you customize permission groups or add user-specific overrides.
 
-> **Enforced by CI (v1.3.0+).** The role × action matrix below is
-> machine-verified on every PR by
-> [`frontend/e2e/rbac.spec.ts`](../frontend/e2e/rbac.spec.ts), which
-> drives the backend's `RolesGuard` / `PermissionGuard` decorators as
-> each of the four seeded fixture users. Breaking the matrix —
-> for example, removing a `@Roles(...)` decorator or shipping a new
-> mutation route without one — fails the `e2e-tenant-rbac` CI job
-> and blocks merge. Cross-tenant isolation is verified in parallel by
-> [`tenant-isolation.spec.ts`](../frontend/e2e/tenant-isolation.spec.ts).
+### Employee audit reads
+
+The [self routes](API.md#employee-audit-requests) are separate from staff request management. They require the enabled Audit pilot, an allowlisted active organization with the audit module, a first-party access token and an active mapped user. Workspace reads also require current membership. The caller sees only their assigned internal evidence requests on non-portal audits. No general role, including admin, expands that result set.
+
+The frontend switch controls visibility only. Assignment does not grant permission to edit requests, browse evidence or act as a reviewer. The [synthetic MCP gateway](../services/grc-mcp-gateway/README.md) has no platform permissions. The proposed delegated scopes and confirmation roles in the [workflow design](architecture/platform-interfaces/audit-evidence.md) are not built-in permissions on this revision.
+
+### Existing role checks
+
+The [clean-stack suite](../tests/clean-stack.spec.ts) covers selected tenant and role scenarios. Employee assignments have [separate Audit tests](../services/audit/src/requests/self-requests.spec.ts). Neither suite verifies every cell in this matrix. Check the [verification record](architecture/platform-interfaces/verification.md) for the subset actually run on this branch.
 
 ---
 

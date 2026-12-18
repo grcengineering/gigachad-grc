@@ -1,6 +1,6 @@
 # GigaChad GRC - Architecture Documentation
 
-**Proposed evolution:** [Platform-first GRC for Slack, Claude, Codex and the web](architecture/platform-interfaces/README.md) covers the planned interfaces, permissions, evidence workflow and rollout. It does not describe deployed features.
+**Platform interfaces:** [Why Slack, Claude, Codex and the web should share domain operations](architecture/platform-interfaces/README.md). The branch implements two independent read paths. The standard deployment diagram below excludes the optional loopback sandbox.
 
 ## Table of Contents
 
@@ -17,6 +17,16 @@
 ---
 
 ## System Overview
+
+### Employee reads and the inbound sandbox
+
+The [opt-in web pages](../frontend/src/pages/MyAuditRequests.tsx) call the existing Audit service under `/api/audit-requests/self`. The shared JWT guard verifies the access token; Audit restricts the client and tenant, maps the issuer subject to the local user and queries only qualifying assignments. The [API reference](API.md#employee-audit-requests) defines workspace selection and pagination. This path uses the existing schema and does not call an LLM.
+
+The separate [inbound gateway](../services/grc-mcp-gateway/README.md) binds to loopback only when explicitly enabled. It implements `/mcp` for test fixtures and has no database, Audit connection or public ingress. The signed Slack intake library has no running callback. Neither component replaces the Controls `/api/mcp` interface for managing platform-initiated stdio processes.
+
+The eventual design connects client adapters to the same domain operations, not directly to tables or storage. See [current deployment boundaries](architecture/platform-interfaces/operations.md) and the [remaining work](architecture/platform-interfaces/delivery.md).
+
+### Existing deployment
 
 GigaChad GRC is a comprehensive Governance, Risk, and Compliance (GRC) platform built on a microservices architecture. The system is designed for:
 

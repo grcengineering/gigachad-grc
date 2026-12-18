@@ -11,15 +11,7 @@ Ensure you have:
 
 ## Try Demo Data (Optional)
 
-On a non-production development stack, sample records can be loaded through the controls API:
-
-```bash
-curl -k -X POST https://localhost/api/seed/load-demo
-```
-
-The old in-app Demo Data button is not present on this revision, exact record
-counts can change, and seed mutations are disabled in production. See the
-[Demo Data Guide](demo-data.md) for details.
+On a disposable development stack, an administrator can check status and load samples through the Controls API. Follow the [Demo Data Guide](demo-data.md) before importing. Reset removes the tracked import and can discard edits to those samples.
 
 ## Step 1: Explore the Dashboard (2 minutes)
 
@@ -38,11 +30,7 @@ Use the Quick Actions panel on the right to:
 
 ## Step 2: Set Up Your Profile (3 minutes)
 
-Click your name in the bottom-left corner and select **Account Settings**:
-
-1. **Profile Photo**: Upload a photo for easy identification
-2. **Notification Preferences**: Configure how you receive alerts
-3. **Time Zone**: Ensure dates display correctly
+Open **Settings → Account** to check your profile, time zone and notification preferences.
 
 ## Step 3: Understand the Navigation (5 minutes)
 
@@ -84,10 +72,7 @@ The left sidebar organizes features into modules:
 
 ## Step 5: Explore the Help Center (5 minutes)
 
-Click **Help Center** in the top navigation bar to access:
-- Step-by-step guides for every feature
-- Video tutorials (if available)
-- FAQ and troubleshooting
+Open **Tools → Help Center** for guides and troubleshooting. On small screens, tap **Open navigation** first.
 
 ## Step 6: Join Your Team (5 minutes)
 
@@ -114,8 +99,8 @@ Based on your role, explore these guides:
 
 ## Tips for Success
 
-1. **Use the Search**: Press `⌘K` (Mac) or `Ctrl+K` (Windows) to search everything
-2. **Keyboard Shortcuts**: Press `⌘/` to see available shortcuts
+1. **Search**: Press `⌘K` (Mac) or `Ctrl+K` (Windows/Linux) to open the command palette
+2. **Keyboard Shortcuts**: Press `?` outside a text field or combobox
 3. **Bulk Upload**: Use CSV import for adding multiple items at once
 4. **Stay Notified**: Configure notification preferences for important updates
 

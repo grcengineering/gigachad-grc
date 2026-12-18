@@ -11,37 +11,16 @@ Runbooks help you:
 - Speed up response time
 - Support training
 
-## Runbook Types
-
-| Type | Purpose |
-|------|---------|
-| **Recovery** | Steps to recover a system/service |
-| **Failover** | Switch to backup systems |
-| **Failback** | Return to primary systems |
-| **Incident** | Respond to specific incidents |
-| **Operational** | Regular operational tasks |
-
 ## Runbook List
 
-Navigate to **BC/DR → Runbooks** to see all runbooks.
-
-### Filters
-- **Type**: Runbook type
-- **System**: Related system
-- **Status**: Draft, Active, Deprecated
-- **Owner**: Runbook owner
+Open **BC/DR → Runbooks**. Search or filter by category and status. Select a row to review the procedure, steps, roles, dependencies and test history.
 
 ## Creating a Runbook
 
 ### Basic Information
-1. Click **Create Runbook**
-2. Enter:
-   - **Name**: Descriptive title
-   - **Type**: Runbook category
-   - **System**: Related system/service
-   - **Owner**: Responsible person
-   - **Description**: When to use this runbook
-3. Click **Create**
+1. Select **Create Runbook**. Enter a **Runbook ID**, **Title** and **Category**. The ID cannot be changed in the edit form.
+2. Add the system name, description, recovery procedure and estimated duration in minutes.
+3. Select **Create Runbook**. To revise it later, open the record and use **Edit → Save Changes**.
 
 ### Runbook Content
 
@@ -72,50 +51,16 @@ If something goes wrong:
 - Rollback steps
 - Escalation procedures
 
-## Runbook Editor
+## Check step order
 
-### Step Builder
-Create steps visually:
-1. Click **Add Step**
-2. Enter step title
-3. Add description
-4. Mark as manual or automated
-5. Assign role
-6. Set expected duration
+The **Steps** tab displays numbered steps. Editing **Recovery Procedure** changes the text, not the order of those separate steps.
 
-### Conditional Logic
-Add decision points:
-- If/then branches
-- Multiple paths
-- Convergence points
-
-### Checklists
-Add verification checklists:
-- Pre-flight checks
-- Post-step verification
-- Final validation
-
-## Version Control
-
-### Version History
-- Track all changes
-- See who changed what
-- Compare versions
-
-### Creating New Version
-1. Click **Edit**
-2. Make changes
-3. Save as new version
-4. Add version notes
+If your team uses the reorder API, send every current step ID for that runbook exactly once, in the desired order (1–1,000 steps). The service checks organization ownership and applies the whole order together. If it rejects the list, reload the runbook and check for added, removed or duplicate steps before retrying.
 
 ## Testing Runbooks
 
 ### Dry Run
-Test without real execution:
-1. Click **Dry Run**
-2. Walk through steps
-3. Verify accuracy
-4. Note issues
+Walk through the steps with the responsible team before executing anything. Check prerequisites and verification criteria, and note any gaps.
 
 ### Live Test
 Execute in test environment:
@@ -123,43 +68,6 @@ Execute in test environment:
 2. Execute runbook
 3. Document results
 4. Update based on findings
-
-## Usage
-
-### Executing a Runbook
-1. Open runbook
-2. Click **Execute**
-3. Follow each step
-4. Check off completed steps
-5. Document outcomes
-6. Record total time
-
-### Execution Log
-Automatic logging:
-- Start/end times
-- Steps completed
-- Notes added
-- Issues encountered
-
-## Linking
-
-### To Systems/Applications
-Link runbooks to systems:
-1. Go to **Related Systems** tab
-2. Add system links
-3. Runbooks appear in system detail
-
-### To BC/DR Plans
-Include in recovery plans:
-1. Open plan
-2. Reference runbook
-3. Runbook linked to plan
-
-### To Incidents
-Attach to incidents:
-- Use during incident response
-- Link in incident record
-- Track execution
 
 ## Best Practices
 

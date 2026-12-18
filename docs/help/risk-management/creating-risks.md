@@ -2,6 +2,10 @@
 
 Effective risk management is at the heart of any compliance program. GigaChad GRC provides comprehensive tools to identify, assess, treat, and monitor security risks.
 
+## Risk numbers
+
+Use the risk number returned after saving, not the number of rows in the register. The register and risk intake workflow allocate `RISK-` numbers from the same organization sequence. A deleted risk still reserves its number. Gaps are expected, and simultaneous submissions can finish in a different order from the one in which they were started.
+
 ## Understanding Risk Management
 
 ### What is a Risk?

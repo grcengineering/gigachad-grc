@@ -50,6 +50,12 @@ Connector results can be partial. Review any returned `errors` collection and co
 
 The `syncFrequency` value is stored, but this guide does not claim that every connector has an active automatic sync scheduler. Use **Sync Now** unless your deployment has verified scheduling separately.
 
+## Slack sync and notifications
+
+The Slack connector collects workspace information such as user and channel counts. Outgoing Slack notifications are configured separately. Neither enables an interactive audit bot.
+
+The proposed Slack pilot has a signed direct-message adapter but no active intake route or reply delivery. Do not send evidence by DM. For assigned requests, use [My Audit Requests](../audit/requests.md) in the web app if your organization has enabled the read-only pilot.
+
 ## No connector demo mode
 
 Missing credentials do not enable sample evidence. A connector should fail or report unavailable when it cannot call the upstream provider.

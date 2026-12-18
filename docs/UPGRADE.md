@@ -3,6 +3,15 @@
 This revision uses one shared Prisma schema and a controls-owned, committed migration chain. It
 does not use independent migrations for each service.
 
+## Platform interface branch
+
+Relative to `d0d16f9e`, `fix/platform-interfaces-qa` introduces no Prisma schema migration. Keep the normal migration and backup steps below. Before switching, review the [change summary](../CHANGELOG.md#platform-interfaces-and-qa).
+
+- **Build:** use the committed root lockfile and rebuild the shared workspace and affected services. Deploy the frontend HTML and its matching lazy-loaded assets together. Retain prior assets long enough for open browser tabs to finish or have users reload after rollout.
+- **Policy storage:** soft deletion no longer removes the current file. A `policy_versions` delete rule can now remove unreferenced historical files as well as metadata. Verify storage access, backup retention and [dry-run results](API.md#policy-deletion-and-retention) before resuming destructive jobs. This does not recover files already lost or sweep old files with no database row.
+- **Demo organizations:** older imports lack the new load-event manifest. The new [demo reset](DEMO.md#remove-a-tracked-demo-import) refuses them. Preserve the load event for as long as a tracked import needs to be reset. Prefer a new disposable environment for legacy fixtures; do not fabricate a manifest or revert to a bulk reset.
+- **Optional interfaces:** the default stack needs no new credentials. Follow [operator instructions](architecture/platform-interfaces/operations.md) only for an isolated test deployment. To withdraw the pilot, disable Audit access first, then restore the frontend and stop any separately launched sandbox. A binary rollback does not undo committed data or file changes.
+
 ## Current schema flow
 
 Canonical schema:

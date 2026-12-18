@@ -64,6 +64,34 @@ VITE_ENABLE_DEV_AUTH=false
 
 The backend rejects the development guard in production.
 
+## Employee audit reads
+
+This opt-in, nonproduction pilot reads platform data. Leave the following settings unset for normal installations. See the [API contract](API.md#employee-audit-requests) for token and workspace requirements and the [operator guide](architecture/platform-interfaces/operations.md) for rollout and rollback.
+
+**Audit service runtime** (not Controls or the gateway):
+
+- `GRC_EMPLOYEE_READS_ENABLED`: only literal `true` enables both routes; otherwise they return `404`.
+- `GRC_EMPLOYEE_READS_ORGS`: comma-separated organization UUIDs, trimmed and matched exactly. No wildcard; unset allows none. Each active organization must also include `audit` in `settings.enabledModules`.
+- `GRC_EMPLOYEE_WEB_CLIENT_ID`: required token `azp`, default `grc-frontend`. Match the frontend's `VITE_KEYCLOAK_CLIENT_ID`.
+- `GRC_EMPLOYEE_READS_CURSOR_SECRET`: dedicated high-entropy server secret. Share across replicas for stable pagination. If empty or unset, Audit generates a random process-local key; restarting, switching replicas or rotating keys can invalidate cursors.
+
+Audit expects `iss` exactly `${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}` and fetches signing keys from that realm. Local Compose uses `http://keycloak:8080` for Audit but `https://auth.localhost` for the browser. Check the actual issuer and key reachability; enabling the flags does not configure Keycloak or make Dev Login valid.
+
+**Frontend build:** `VITE_GRC_EMPLOYEE_READS_ENABLED=true` includes the My Audit Requests route and links; it grants no access. Neither Compose file forwards the Audit pilot variables, and `frontend/Dockerfile` declares no build argument for this flag. Supply the runtime values explicitly to Audit and expose the public flag to Vite during the build. A root `.env` edit or runtime nginx variable alone is insufficient. Never put secrets in `VITE_*`.
+
+**Optional PostgreSQL test only:** `GRC_AUDIT_TEST_DATABASE_URL` must use `postgresql:` on `127.0.0.1` with a disposable, schema-initialized `grc_employee_test` database. The test skips when unset and does not fall back to `DATABASE_URL`. See [test setup](../services/grc-mcp-gateway/README.md#employee-reads).
+
+## Synthetic MCP sandbox
+
+Set these only on the standalone `grc-mcp-gateway` process. They do not configure `/api/mcp/*`, employee reads or Slack. There is no inbound Slack enablement variable.
+
+- `GRC_MCP_SYNTHETIC=true` requires `NODE_ENV=development` or `test` and all settings below. Otherwise leave the flag unset: the entry point exits without listening.
+- `GRC_MCP_ISSUER` and `GRC_MCP_JWKS_URI`: disposable HTTPS issuer (no query) and same-origin HTTPS signing-key URL.
+- `GRC_MCP_RESOURCE`: canonical HTTPS origin plus exactly `/mcp`, the token's sole audience.
+- `GRC_MCP_CLIENT_ID`, `GRC_MCP_SUBJECT_A`, `GRC_MCP_SUBJECT_B`: one approved test client and two distinct synthetic subjects (each 1–256 characters after trimming).
+
+Keep the listener private on loopback. See the [sandbox guide](../services/grc-mcp-gateway/README.md#optional-sandbox-issuer) for issuer claims and transport details.
+
 ## Frontend API routing
 
 For the containerized frontend:

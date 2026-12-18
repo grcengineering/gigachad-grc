@@ -6,8 +6,7 @@ Evidence artifacts demonstrate that your security controls are implemented and o
 
 The Evidence Library provides:
 - Centralized storage for all compliance artifacts
-- Version control and history
-- Control and framework linking
+- Links to controls
 - Automated retention policies
 - Search and filtering
 
@@ -28,27 +27,10 @@ The Evidence Library provides:
 1. Navigate to **Data → Evidence**
 2. Click **Upload Evidence**
 3. Select or drag-and-drop your file
-4. Fill in metadata:
-   - **Title**: Descriptive name
-   - **Description**: What this evidence proves
-   - **Type**: Category of evidence
-   - **Category**: Security domain
-   - **Collection Date**: When collected
-   - **Expiration Date**: When to refresh (optional)
+4. Confirm the title, choose a type and describe what the file demonstrates.
 5. Click **Upload**
 
-### Bulk Upload
-1. Click **Upload Evidence**
-2. Drag multiple files at once
-3. Review and edit metadata for each
-4. Click **Upload All**
-
-### Supported File Types
-- Documents: PDF, DOC, DOCX, XLS, XLSX
-- Images: PNG, JPG, GIF
-- Archives: ZIP (will be extracted)
-- Text: TXT, CSV, JSON, XML
-- Maximum file size: 50MB per file
+Upload one file at a time, up to 50 MiB. Use PDF, DOC/DOCX, XLS/XLSX, PNG, JPEG, CSV or plain text. The server checks the file's reported type; a file picker accepting a file does not guarantee the server will accept it.
 
 ## Organizing Evidence
 
@@ -66,35 +48,16 @@ Evidence is organized by security domain:
 - Risk Management
 - Vendor Management
 
-### Tags
-Add custom tags for additional organization:
-1. Open evidence detail
-2. Click **Add Tag**
-3. Type tag name
-4. Press Enter
-
-### Folders (Optional)
-Create logical folders for large evidence libraries:
-1. Click **New Folder**
-2. Name the folder
-3. Drag evidence into folders
+Open the record to see any assigned tags and folder.
 
 ## Linking to Controls
 
-Evidence should be linked to the controls it supports:
-
-### From Evidence
-1. Open evidence detail
-2. Go to **Linked Controls** tab
-3. Click **Link Control**
-4. Select controls
-5. Add relationship notes
+Check **Linked Controls** on the evidence detail page to see existing links. A control link does not make a file eligible for an audit request. The [employee audit view](../audit/requests.md) does not offer evidence selection or submission.
 
 ### From Controls
 1. Open a control
-2. Go to **Evidence** tab
-3. Click **Link Evidence**
-4. Select evidence items
+2. In the **Evidence** section, select **Link Evidence**.
+3. Choose **Link** on an existing item or **Upload Evidence** to add a new file for that control.
 
 ## Evidence Lifecycle
 
@@ -110,56 +73,22 @@ Evidence should be linked to the controls it supports:
 3. Approve or request re-collection
 
 ### Refresh
-Evidence expires and needs periodic refresh:
-1. Set expiration dates when uploading
-2. Dashboard shows expiring evidence
-3. Notifications remind owners
-4. Upload new version before expiration
+Check the collection date and any expiration date. Collect fresh evidence before the previous artifact expires.
 
 ### Retention
-Configure retention policies:
-- **Default**: Keep all versions
-- **Custom**: Delete old versions after X days
-- **Compliance**: Meet framework retention requirements
+Ask the records owner which retention rules apply. An expired record is not proof that a file has been removed. [Evidence retention](../data/evidence-retention.md) explains the difference between evidence records and historical policy documents.
 
 ## Searching Evidence
 
-### Quick Search
-Type in the search bar to find evidence by:
-- Title
-- Description
-- File name
-- Tags
+Search by title, description or file name. Use **All Types** to narrow the list by evidence type.
 
-### Advanced Filters
-- **Type**: Document, Screenshot, etc.
-- **Category**: Security domain
-- **Status**: Active, Expired, Pending Review
-- **Date Range**: Collection or upload date
-- **Linked Controls**: Evidence for specific controls
+## Preview and download
 
-## Evidence Detail Page
+Select a record under **Data → Evidence**, then **Open full page** in the drawer. Check **Details** for the file type and size. **Preview** is a convenience view, not a substitute for the original.
 
-Click any evidence to see:
+For an XLSX workbook, use the sheet tabs to switch worksheets. The preview shows up to the first 100 rows per sheet, keeps blank cells aligned with their columns and may display dates in ISO format.
 
-### Information Tab
-- File preview (images, PDFs)
-- Metadata and description
-- Upload and collection dates
-
-### Linked Controls Tab
-- Controls this evidence supports
-- Framework requirements covered
-
-### Version History
-- Previous versions of the evidence
-- Download old versions
-- Compare changes
-
-### Activity
-- Upload history
-- Link/unlink events
-- Comments
+If a preview fails, the format is unsupported, or you need all rows and original formatting, use **Download**. If that also fails, ask an administrator to check your access and the stored file.
 
 ## Storage Backends
 
@@ -190,15 +119,11 @@ Contact your administrator to configure storage.
 - Evidence may contain sensitive information
 - Access is controlled by permissions
 - Consider redacting confidential data
-- Audit logs track all access
 
 ## Automation
 
 ### Automated Collection
-Integrate with systems to auto-collect evidence:
-- Use **Integrations** to connect systems
-- Schedule periodic evidence pulls
-- Auto-link to relevant controls
+Use **Data → Integrations** to connect systems. Verify sync results and control links before relying on collected artifacts.
 
 ### Evidence Collectors
 Configure evidence collectors for:

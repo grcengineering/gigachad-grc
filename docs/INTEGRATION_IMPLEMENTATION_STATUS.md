@@ -1,6 +1,16 @@
 # Integration implementation status
 
-Status reconciled against base `6275e43e`.
+Catalog notes below were reconciled against `6275e43e`. The inbound interface status is specific to `fix/platform-interfaces-qa` through `b0f451a4`.
+
+## Inbound interfaces versus connectors
+
+**Direction matters.** Existing connectors pull information into GRC. Existing notifications send updates out. Neither makes a chat user an authenticated caller of platform operations.
+
+- **Slack:** the dedicated [DM adapter](../services/grc-mcp-gateway/src/slack/dm-intake.ts) handles signed event intake with injected dependencies. There is no deployed callback, account linking, durable worker or reply. Configuring Slack sync does not activate a bot.
+- **Claude and Codex:** the [inbound MCP sandbox](../services/grc-mcp-gateway/README.md) supports an SDK fixture list only. Setting a model provider key or enabling Controls' local MCP servers does not connect either app. No live-client compatibility is claimed.
+- **Web:** [employee reads](API.md#employee-audit-requests) call Audit directly with a first-party session. The sandbox cannot read this data.
+
+See the [sample questions and current boundaries](architecture/platform-interfaces/README.md#example-conversations) and [gates for live use](architecture/platform-interfaces/delivery.md).
 
 ## Read this first
 

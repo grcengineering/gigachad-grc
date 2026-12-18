@@ -200,12 +200,13 @@ openssl rand -base64 64 | tr -d '\n'
 
 #### MCP Server Configuration (Optional)
 
+Controls manages **outbound** stdio tools. The [server definitions](../services/controls/src/mcp/mcp-servers.config.ts) start Evidence and Compliance automatically; the AI Assistant is not started by default. Configure provider access separately. See [managing local servers](help/ai-mcp/mcp-servers.md).
+
+The [inbound synthetic sandbox](ENV_CONFIGURATION.md#synthetic-mcp-sandbox) uses a separate Node process and `GRC_MCP_*` settings. The [employee web pilot](ENV_CONFIGURATION.md#employee-audit-reads) uses Audit runtime configuration and a frontend build flag. None of the provider settings below enable chat access to GRC records.
+
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `MCP_ENABLED` | No | `false` | Enable MCP server integration |
-| `MCP_EVIDENCE_SERVER` | No | - | Path to GRC Evidence Collection MCP server |
-| `MCP_COMPLIANCE_SERVER` | No | - | Path to GRC Compliance Automation MCP server |
-| `MCP_AI_ASSISTANT_SERVER` | No | - | Path to GRC AI Assistant MCP server |
+| `MCP_SERVERS_ROOT` | No | Project `mcp-servers` directory | Root containing the three local server packages |
 | `GITHUB_TOKEN` | No | - | GitHub token for MCP GitHub evidence collection |
 | `OKTA_ORG_URL` | No | - | Okta org URL for MCP Okta evidence collection |
 | `OKTA_API_TOKEN` | No | - | Okta API token for MCP Okta evidence collection |

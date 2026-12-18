@@ -52,7 +52,7 @@ These guides describe repository features and workflows. Availability depends on
 ### Audit Module
 - [Audit Overview](audit/overview.md) - Introduction to the Audit module
 - [Audit Management](audit/audits.md) - Managing internal and external audits
-- [Audit Requests](audit/requests.md) - Handling auditor requests
+- [Audit Requests](audit/requests.md) - Managing requests and viewing your own assignments in the read-only pilot
 - [Findings & Remediation](audit/findings.md) - Managing audit findings
 - [Audit Templates](audit/templates.md) - Reusable audit program templates
 - [Workpaper Management](audit/workpapers.md) - Version-controlled audit documentation
@@ -80,7 +80,7 @@ These guides describe repository features and workflows. Availability depends on
 
 ### AI & Automation
 - [AI Configuration](ai-mcp/ai-configuration.md) - Provider requirements and explicit mock mode
-- [MCP Servers](ai-mcp/mcp-servers.md) - Separately deployed Model Context Protocol packages
+- [MCP Servers](ai-mcp/mcp-servers.md) - Built-in tools, organization credentials and limits of the separate sandbox
 - [AI Risk Assistant](ai-mcp/risk-assistant.md) - AI-powered risk analysis
 
 ### Reporting
@@ -109,6 +109,8 @@ These guides describe repository features and workflows. Availability depends on
 | Task | Guide |
 |------|-------|
 | Add my first control | [Controls Management](compliance/controls.md) |
+| Find the audit evidence I owe | [My Audit Requests](audit/requests.md) (opt-in, read-only) |
+| Understand what Slack and assistants can access | [MCP servers and the sandbox](ai-mcp/mcp-servers.md) |
 | Upload compliance evidence | [Evidence Collection](compliance/evidence.md) |
 | Create a risk | [Creating Risks](risk-management/creating-risks.md) |
 | Assess a vendor | [Vendor Assessments](vendors/vendor-assessment.md) |

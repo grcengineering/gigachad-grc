@@ -1,45 +1,28 @@
 # Navigation Guide
 
-Learn how to navigate GigaChad GRC efficiently and find what you need quickly.
+Use the sidebar to browse modules or open **Search** in the header to jump to a page. On small screens, use **Open navigation** to reveal the sidebar.
 
-## Interface Overview
+## Keyboard navigation
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  Logo    [Workspace ▼]  🔔  ⌘K Search...    👤 Account     │
-├─────────────┬───────────────────────────────────────────────┤
-│             │                                               │
-│   Sidebar   │              Main Content Area                │
-│             │                                               │
-│  Dashboard  │    Page Title              [Actions]          │
-│  Compliance │    ─────────────────────────────────          │
-│  Data       │                                               │
-│  Risk       │    Content, tables, forms, etc.               │
-│  Vendors    │                                               │
-│  People     │                                               │
-│  Trust      │                                               │
-│  Audit      │                                               │
-│  BC/DR      │                                               │
-│  Tools      │                                               │
-│  Settings   │                                               │
-│             │                                               │
-├─────────────┴───────────────────────────────────────────────┤
-│  👤 User Name                              [Sign Out]       │
-└─────────────────────────────────────────────────────────────┘
-```
+- Press `Tab` at the start of the page to reveal **Skip to main content**. In Safari on macOS, use `Option+Tab` if Tab skips links. Press `Enter` to move past the sidebar and header.
+- Use `Tab` and `Shift+Tab` to move between controls. Press `Enter` or `Space` on a section button to expand or collapse it.
+- Press `⌘K` (Mac) or `Ctrl+K` (Windows/Linux) to open the command palette. Type a page name or enter at least two characters to search records. Use `↑` and `↓`, then `Enter` to select.
+- Press `?` outside a text field or combobox to show keyboard shortcuts.
+- Press `Escape` to dismiss the palette, navigation drawer or notifications. Closing notifications this way returns focus to the bell.
 
-## Sidebar Navigation
+## Mobile navigation
 
-### Module Sections
+Tap **Open navigation** (menu icon), expand a section, then choose a destination. The drawer closes when you navigate. To stay on the current page, use **Close navigation** or tap outside the drawer. The magnifying glass opens the same command palette as desktop Search.
 
-Click section headers to expand/collapse:
+## Sidebar destinations
 
 - **Dashboard** - Main overview
-- **Custom Dashboards** - Personalized views
 - **Compliance** ▸
   - Controls
   - Frameworks
+  - Framework Library
   - Calendar
+  - Mapping Gaps
 - **Data** ▸
   - Evidence
   - Policies
@@ -56,111 +39,55 @@ Click section headers to expand/collapse:
   - Vendors
   - Assessments
   - Contracts
-- **People** ▸
-  - Employee Compliance
-  - Compliance Dashboard
 - **Trust** ▸
   - Questionnaires
   - Knowledge Base
+  - Answer Templates
   - Trust Center
-  - Trust Center Settings
 - **Audit** ▸
   - Audits
+  - [My Audit Requests](../audit/requests.md) (opt-in, read-only employee view)
   - Audit Requests
   - Findings
+  - Templates
+  - Workpapers
+  - Test Procedures
+  - Analytics
+  - Calendar
+  - Auditor Portal
 - **BC/DR** ▸
-  - BC/DR Dashboard
+  - Dashboard
+  - Plans
   - Business Processes
-  - BC/DR Plans
   - DR Tests
   - Runbooks
-  - Communication Plans
+  - Incidents
+  - Recovery Teams
+  - Communications
+  - Exercise Templates
+- **People** ▸
+  - Employees
+  - My Training
 - **Tools** ▸
-  - Awareness & Training
+  - Custom Dashboards
+  - AI Risk Assistant
+  - Report Builder
   - Scheduled Reports
+  - Help Center
+  - Awareness & Training
 - **Settings** ▸
-  - Organization
+  - Risk Configuration
+  - TPRM Configuration
+  - Employee Compliance
+  - Training Admin
+  - Config as Code
+  - MCP
+  - Workspaces
   - Users
   - Permissions
-  - Communications
-  - API Keys
-  - Risk Configuration
-  - Employee Compliance
-  - Dashboard Templates
-  - Module Configuration
-  - AI Configuration
-  - MCP Servers
-  - Workspaces
   - Audit Log
+  - Account
+  - Developer Docs
 
-## Header Bar
-
-### Workspace Switcher
-If multi-workspace is enabled, click the workspace dropdown to switch between workspaces.
-
-### Notifications (🔔)
-- Click to view recent notifications
-- Badge shows unread count
-- Configure notification preferences in Settings
-
-### Global Search (⌘K)
-- Search across all entities (controls, risks, vendors, etc.)
-- Press `⌘K` (Mac) or `Ctrl+K` (Windows) to open
-- Type to search, arrow keys to navigate, Enter to select
-
-### Account Menu
-- **Account Settings**: Profile, preferences
-- **Help Center**: Documentation and guides
-- **Sign Out**: End your session
-
-## Keyboard Shortcuts
-
-Press `⌘/` (Mac) or `Ctrl+/` (Windows) to see all shortcuts:
-
-| Shortcut | Action |
-|----------|--------|
-| `⌘K` | Open global search |
-| `⌘/` | Show keyboard shortcuts |
-| `⌘N` | Create new item (context-dependent) |
-| `Escape` | Close modal/dialog |
-| `↑↓` | Navigate lists |
-| `Enter` | Select/open item |
-
-## Page Layouts
-
-### List Pages
-Most list pages (Controls, Risks, Vendors) have:
-- **Search Bar**: Filter by text
-- **Filters**: Category, status, date range
-- **Sort**: Column headers are clickable
-- **Actions**: Add, Export, Bulk Upload
-- **Pagination**: Navigate large lists
-
-### Detail Pages
-Detail pages for individual items show:
-- **Header**: Title, ID, status badge
-- **Actions**: Edit, Delete, more options
-- **Tabs**: Different sections of information
-- **Related Items**: Linked entities
-- **Activity**: History and changes
-
-### Settings Pages
-Settings are organized by category:
-- **Cards**: Each setting group in a card
-- **Forms**: Input fields with descriptions
-- **Save Buttons**: Per-section saving
-
-## Mobile Navigation
-
-On smaller screens:
-- Sidebar collapses to hamburger menu (☰)
-- Touch-friendly buttons and spacing
-- Swipe gestures for navigation
-
-## Tips
-
-1. **Collapse Sidebar**: Click the hamburger icon to maximize content area
-2. **Right-Click Context Menus**: Many items have context menus
-3. **Breadcrumbs**: Use breadcrumbs at the top to go back
-4. **Recent Items**: Dashboard shows your recently viewed items
+Open **Settings → Workspaces** to switch workspaces. For employee audit assignments, use the request link on the workspace card. **Sign out** is at the bottom of the sidebar.
 

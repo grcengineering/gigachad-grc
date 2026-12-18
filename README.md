@@ -8,6 +8,19 @@
 
 GigaChad GRC is a self-hosted, modular Governance, Risk, and Compliance platform. The repository contains a React frontend, six NestJS API services, PostgreSQL, Redis, Keycloak, RustFS object storage, Traefik, and local monitoring.
 
+## What this branch does
+
+`fix/platform-interfaces-qa` starts with one employee question: **“What audit evidence do I owe?”** The goal is for Slack, Claude, Codex and the web to give the same answer for the same person and workspace. The platform owns the records, permissions and review decisions. Employees should not have to learn the entire GRC application to answer a routine question. Reviewers and administrators keep the web app for work that needs more context.
+
+There are two ways to evaluate the new work. **They are not connected yet.**
+
+- **Use the web app with test tenant data.** [My Audit Requests](docs/help/audit/requests.md) lists an employee's assigned internal evidence requests and opens a read-only detail page. It requires an [opt-in Audit service and frontend build](docs/architecture/platform-interfaces/operations.md) plus Keycloak. The ordinary Docker demo and Dev Login do not enable it.
+- **Test the protocol without a tenant.** The [local MCP sandbox](services/grc-mcp-gateway/README.md) offers one tool, `list_my_audit_requests`, against two fixed examples. The SDK test needs no vendor account. A separate Slack adapter checks signed DM events in tests; it does not receive or reply to live messages.
+
+There is no live Claude, Codex or Slack connection, evidence submission or automated approval through these interfaces. You can still use the web product independently. The branch also changes ordinary workflows such as policy retention, risk numbering, demo reset and spreadsheet preview, even with the pilot off.
+
+Start with the [design and example conversations](docs/architecture/platform-interfaces/README.md), [changes since main](CHANGELOG.md#platform-interfaces-and-qa), [verification results and gaps](docs/architecture/platform-interfaces/verification.md) or [what remains before release](docs/architecture/platform-interfaces/delivery.md).
+
 > The supported evaluation path on this revision is the local Docker Compose stack. The production Compose file and Helm chart are deployment references that require environment-specific review and configuration. Supabase/Vercel, Gitpod, and GitHub Codespaces are not configured deployment targets in this repository.
 
 ## Quick start
@@ -21,7 +34,7 @@ GigaChad GRC is a self-hosted, modular Governance, Risk, and Compliance platform
 Node.js is not required for the canonical Docker flow.
 
 ```bash
-git clone https://github.com/grcengineering/gigachad-grc.git
+git clone --branch fix/platform-interfaces-qa https://github.com/grcengineering/gigachad-grc.git
 cd gigachad-grc
 ./start.sh
 ```
@@ -96,7 +109,7 @@ Demo records are not loaded automatically, and this revision has no active in-ap
 curl -k -X POST https://localhost/api/seed/load-demo
 ```
 
-The endpoint is admin-only, idempotence-protected, and disabled when `NODE_ENV=production`. See [Demo and sandbox guide](docs/DEMO.md).
+The endpoint is admin-only, rejects duplicate loads, and is disabled when `NODE_ENV=production`. The [demo reset API](docs/DEMO.md#remove-a-tracked-demo-import) removes a tracked import, not every organization record. Legacy imports without a manifest cannot be reset this way. `./start.sh reset` below is a different, destructive operation.
 
 ### Common commands
 
@@ -142,13 +155,15 @@ Configuration-required capabilities include:
 - OpenAI or Anthropic for real AI output;
 - credentials, scopes, enabled upstream APIs, and network egress for connectors;
 - external backup storage for off-host disaster recovery;
-- MCP server credentials and any upstream tools they call. The default Controls image packages
-  and launches the three repository MCP servers; and
+- MCP tool credentials. The Controls image packages three stdio servers; Evidence and Compliance
+  start automatically, while the AI Assistant needs separate configuration and startup; and
 - custom integration code execution, which is disabled unless `ENABLE_CUSTOM_CODE_EXECUTION=true`.
 
 The integration catalog is larger than the set verified end-to-end. A catalog card or factory registration is not a support guarantee. Review [Integration implementation status](docs/INTEGRATION_IMPLEMENTATION_STATUS.md) before relying on a connector.
 
 ## Architecture
+
+This is the default deployment. The optional employee pages call Audit through `/api/audit-requests/self`. The standalone inbound `/mcp` sandbox is outside this stack; Controls' existing `/api/mcp/*` manages local tools and is not a client connection URL.
 
 ```text
 Browser
@@ -171,6 +186,9 @@ Traefik (HTTPS :443)
 
 ## Documentation
 
+- [Branch evaluation and rollback](docs/architecture/platform-interfaces/operations.md)
+- [Architecture and service boundaries](docs/ARCHITECTURE.md)
+- [Functional QA checklist](docs/QA_TESTING_CHECKLIST.md)
 - [Getting started](GETTING_STARTED.md)
 - [Demo and sandbox](docs/DEMO.md)
 - [Deployment status and options](docs/DEPLOYMENT.md)

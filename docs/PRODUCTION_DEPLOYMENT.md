@@ -4,6 +4,7 @@ The repository contains a production-oriented Compose file, but this revision is
 
 ## Known limitations on this revision
 
+- The [platform interface pilot](architecture/platform-interfaces/README.md) is for isolated evaluation. Leave `GRC_EMPLOYEE_READS_ENABLED` and `VITE_GRC_EMPLOYEE_READS_ENABLED` unset or false. Do not ship the synthetic gateway, add an inbound `/mcp` or Slack route, or enable development login. The [release criteria](architecture/platform-interfaces/delivery.md#release-checklist) are not satisfied by local tests.
 - Application images are built locally; no supported release image registry is declared.
 - Not every setting in `env.example.production` is forwarded by `docker-compose.prod.yml`. Required application secrets must be checked in the rendered container environment.
 - Prometheus, Grafana, and centralized logging are not provided by the production Compose file.
@@ -201,7 +202,7 @@ The following are unavailable until configured:
 | Integrations   | Provider credentials, scopes, enabled APIs, and egress |
 | Remote backup  | S3-compatible bucket and credentials                   |
 | Error tracking | External APM/DSN                                       |
-| MCP tools      | Separately deployed MCP packages and credentials       |
+| MCP tools      | Controls-managed stdio packages and provider credentials; no inbound assistant service |
 
 Do not enable `AI_MOCK_MODE` in production; the main AI service ignores it there. Do not use connector catalog presence as evidence that a connector is production-ready.
 

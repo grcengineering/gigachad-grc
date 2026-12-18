@@ -16,24 +16,23 @@ This guide covers common issues you may encounter and how to resolve them.
 
 ## Initial Setup Issues
 
+### Platform interface evaluation
+
+- **My Audit Requests is missing or unavailable:** Dev Login cannot call the employee endpoints. Check the [frontend build, Audit runtime settings, issuer and workspace](architecture/platform-interfaces/operations.md#prepare-an-employee-web-pilot). An empty list is a successful response; a failed request is not.
+- **MCP starts but there is no chat connection:** Controls runs local tools. The [standalone inbound workspace](../services/grc-mcp-gateway/README.md) serves test records only. A disabled gateway exits without listening. Slack callbacks and live Claude/Codex connections are not supplied.
+- **Demo reset returns a conflict:** [check the tracked import](DEMO.md#remove-a-tracked-demo-import). Missing load history or newly linked records can prevent reset. Do not run a volume reset to resolve this.
+- **Browser checks return 429:** run the [Playwright suites](QA_TESTING_CHECKLIST.md#local-functional-regression) sequentially against the disposable stack. Separate invocations cannot coordinate their shared account budget. Respect the retry interval; do not raise service limits to make tests pass.
+
 ### "Cannot find module" errors when starting services
 
 **Symptom:** Services fail to start with module not found errors.
 
-**Solution:**
+**Solution:** use Node 22.22.3 or newer within 22.x and npm 10. From a clean checkout at the repository root, reinstall the locked workspaces and generate the shared client. This replaces local installed dependencies. Do not patch `NODE_PATH` or create per-service lockfiles.
 
 ```bash
-# Install dependencies for each service
-cd services/controls && npm install
-cd ../frameworks && npm install
-cd ../policies && npm install
-cd ../tprm && npm install
-cd ../trust && npm install
-cd ../audit && npm install
-cd ../shared && npm install
-
-# Or from project root
-npm run install:all
+npm ci --ignore-scripts
+npm run db:generate
+npm run build --workspace @gigachad-grc/shared
 ```
 
 ### Database schema synchronization fails
