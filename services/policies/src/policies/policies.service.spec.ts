@@ -43,6 +43,7 @@ describe('PoliciesService', () => {
 
   const mockStorageProvider = {
     upload: jest.fn(),
+    exists: jest.fn(),
     download: jest.fn(),
     delete: jest.fn(),
     getUrl: jest.fn(),
@@ -197,6 +198,87 @@ describe('PoliciesService', () => {
           deletedAt: null,
         }),
       });
+    });
+  });
+
+  describe('delete', () => {
+    const user = { organizationId: 'org-a', userId: 'user-a', keycloakId: 'dev-user-a' };
+    const actor = { id: 'user-a', email: 'admin@example.test', displayName: 'Admin A' };
+    const policy = {
+      id: 'policy-a',
+      title: 'Policy A',
+      filename: 'policy.pdf',
+      mimeType: 'application/pdf',
+      storagePath: 'policies/org-a/policy-a/2.0/policy.pdf',
+      versions: [
+        { storagePath: 'policies/org-a/policy-a/2.0/policy.pdf' },
+        { storagePath: 'policies/org-a/policy-a/1.0/policy.pdf' },
+      ],
+    };
+
+    beforeEach(() => {
+      mockPrismaService.policy.findFirst.mockResolvedValue(policy);
+      mockPrismaService.user.findFirst.mockResolvedValue(actor);
+    });
+
+    it.each([
+      [user, { id: user.userId }],
+      [{ ...user, userId: 'subject-a', keycloakId: 'subject-a' }, { keycloakId: 'subject-a' }],
+    ] as const)('soft deletes using the local actor resolved by %j', async (context, identity) => {
+      await expect(service.delete(policy.id, context)).resolves.toEqual({ success: true });
+
+      expect(mockPrismaService.user.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { ...identity, organizationId: 'org-a', status: 'active' },
+        })
+      );
+      expect(mockPrismaService.policy.update).toHaveBeenCalledWith({
+        where: { id: policy.id, organizationId: 'org-a', deletedAt: null },
+        data: { deletedAt: expect.any(Date), deletedBy: actor.id },
+      });
+      expect(mockStorageProvider.delete).not.toHaveBeenCalled();
+      expect(mockAuditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'deleted',
+          userId: actor.id,
+          organizationId: 'org-a',
+          entityId: policy.id,
+          changes: { before: policy },
+        })
+      );
+    });
+
+    it('keeps the current file previewable and every version intact if persistence fails', async () => {
+      const failure = new Error('write failed');
+      mockPrismaService.policy.update.mockRejectedValueOnce(failure);
+      mockStorageProvider.exists.mockResolvedValueOnce(true);
+      const stream = Buffer.from('policy');
+      mockStorageProvider.download.mockResolvedValueOnce(stream);
+
+      await expect(service.delete(policy.id, user)).rejects.toBe(failure);
+      expect(mockStorageProvider.delete).not.toHaveBeenCalled();
+      expect(mockAuditService.log).not.toHaveBeenCalled();
+      await expect(service.streamFile(policy.id, user.organizationId)).resolves.toMatchObject({
+        stream,
+        filename: policy.filename,
+      });
+      expect(mockStorageProvider.download).toHaveBeenCalledWith(policy.storagePath);
+    });
+
+    it('rejects a missing actor ID before Prisma can omit the identity filter', async () => {
+      await expect(service.delete(policy.id, { ...user, userId: '' })).rejects.toThrow(
+        NotFoundException
+      );
+      expect(mockPrismaService.user.findFirst).not.toHaveBeenCalled();
+      expect(mockPrismaService.policy.update).not.toHaveBeenCalled();
+    });
+
+    it('does not delete without an active actor in the organization', async () => {
+      mockPrismaService.user.findFirst.mockResolvedValueOnce(null);
+      await expect(service.delete(policy.id, user)).rejects.toThrow(NotFoundException);
+      expect(mockPrismaService.policy.update).not.toHaveBeenCalled();
+      expect(mockStorageProvider.delete).not.toHaveBeenCalled();
+      expect(mockAuditService.log).not.toHaveBeenCalled();
     });
   });
 

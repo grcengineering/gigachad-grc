@@ -9,7 +9,7 @@
  * Vite's proxy chain.
  */
 
-import { type StubHandler, stubToken, now } from './_helpers';
+import { type StubHandler, stubToken, now } from './_helpers.ts';
 
 export const auditDeepHandlers: StubHandler[] = [
   // Analytics

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './functional';
 
 test('awareness page renders API-backed training and phishing data', async ({ page }) => {
   await page.route('**/api/training/modules', (route) =>

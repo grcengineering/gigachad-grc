@@ -38,7 +38,8 @@ import {
   BeakerIcon,
   RectangleStackIcon,
 } from '@heroicons/react/24/outline';
-import { Search } from 'lucide-react';
+import { Dialog } from '@headlessui/react';
+import { Search, X } from 'lucide-react';
 import clsx from 'clsx';
 import NotificationBell from './notifications/NotificationBell';
 import { Breadcrumbs } from './Breadcrumbs';
@@ -236,6 +237,7 @@ function NavSectionComponent({
     <div className="space-y-1">
       <button
         onClick={toggle}
+        aria-expanded={isOpen}
         className={clsx(
           'flex items-center justify-between w-full px-3 py-2 rounded-md text-sm font-medium transition-colors',
           hasActiveItem
@@ -292,6 +294,18 @@ export default function Layout() {
 
   const isDashboardActive = location.pathname === '/dashboard' || location.pathname === '/';
 
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const wide = window.matchMedia('(min-width: 1024px)');
+    const close = () => setSidebarOpen(false);
+    wide.addEventListener('change', close);
+    return () => wide.removeEventListener('change', close);
+  }, [sidebarOpen]);
+
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [location.key]);
+
   // Persist section open/close state
   useEffect(() => {
     saveSectionState(sectionState);
@@ -303,87 +317,100 @@ export default function Layout() {
     return section.items.some((item) => location.pathname.startsWith(item.href));
   };
 
-  return (
-    <div className="min-h-screen bg-surface-50 dark:bg-surface-950">
-      <CommandPalette open={palette.open} onOpenChange={palette.setOpen} />
-      <KeyboardShortcutsModal open={shortcuts.open} onClose={() => shortcuts.setOpen(false)} />
-
-      {/* Mobile sidebar backdrop */}
-      {sidebarOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-white/30 dark:bg-black/60 lg:hidden"
+  const navigation = (
+    <div className="flex flex-col h-full">
+      {/* Logo */}
+      <div className="flex h-16 items-center gap-3 px-6 border-b border-surface-200">
+        <img src="/logo.png" alt="Logo" className="w-8 h-8 object-contain rounded-md" />
+        <span className="text-lg font-semibold text-surface-900">GigaChad GRC</span>
+        <button
+          className="ml-auto p-2 lg:hidden"
+          aria-label="Close navigation"
           onClick={() => setSidebarOpen(false)}
-        />
-      )}
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
 
-      {/* Sidebar */}
-      <aside
-        className={clsx(
-          'fixed inset-y-0 left-0 z-50 w-64 bg-white dark:bg-surface-900 border-r border-surface-200 dark:border-surface-800 transform transition-transform duration-200 ease-in-out lg:translate-x-0',
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        )}
-      >
-        <div className="flex flex-col h-full">
-          {/* Logo */}
-          <div className="flex h-16 items-center gap-3 px-6 border-b border-surface-200">
-            <img src="/logo.png" alt="Logo" className="w-8 h-8 object-contain rounded-md" />
-            <span className="text-lg font-semibold text-surface-900">GigaChad GRC</span>
+      {/* Navigation */}
+      <nav aria-label="Main" className="flex-1 px-3 py-4 space-y-2 overflow-y-auto">
+        {/* Dashboard - Top Level */}
+        <NavLink
+          to="/dashboard"
+          className={clsx(
+            'flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors',
+            isDashboardActive
+              ? 'bg-brand-600/20 text-brand-700 dark:text-brand-500'
+              : 'text-surface-600 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-200 dark:hover:bg-surface-800 dark:hover:text-surface-100'
+          )}
+          onClick={() => setSidebarOpen(false)}
+        >
+          <HomeIcon className="w-5 h-5" />
+          Dashboard
+        </NavLink>
+
+        <div className="h-px bg-surface-100 my-2" />
+
+        {navSections.map((section) => (
+          <NavSectionComponent
+            key={section.name}
+            section={section}
+            initialOpen={initialOpenFor(section)}
+            onToggle={(open) => setSectionState((prev) => ({ ...prev, [section.name]: open }))}
+          />
+        ))}
+      </nav>
+
+      {/* User section */}
+      <div className="p-4 border-t border-surface-200">
+        <div className="flex items-center gap-3 mb-3">
+          <div className="w-8 h-8 rounded-full bg-surface-200 flex items-center justify-center">
+            <span className="text-sm font-medium text-surface-700">
+              {user?.name?.charAt(0)?.toUpperCase() || 'U'}
+            </span>
           </div>
-
-          {/* Navigation */}
-          <nav className="flex-1 px-3 py-4 space-y-2 overflow-y-auto">
-            {/* Dashboard - Top Level */}
-            <NavLink
-              to="/dashboard"
-              className={clsx(
-                'flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors',
-                isDashboardActive
-                  ? 'bg-brand-600/20 text-brand-700 dark:text-brand-500'
-                  : 'text-surface-600 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-200 dark:hover:bg-surface-800 dark:hover:text-surface-100'
-              )}
-              onClick={() => setSidebarOpen(false)}
-            >
-              <HomeIcon className="w-5 h-5" />
-              Dashboard
-            </NavLink>
-
-            <div className="h-px bg-surface-100 my-2" />
-
-            {navSections.map((section) => (
-              <NavSectionComponent
-                key={section.name}
-                section={section}
-                initialOpen={initialOpenFor(section)}
-                onToggle={(open) => setSectionState((prev) => ({ ...prev, [section.name]: open }))}
-              />
-            ))}
-          </nav>
-
-          {/* User section */}
-          <div className="p-4 border-t border-surface-200">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="w-8 h-8 rounded-full bg-surface-200 flex items-center justify-center">
-                <span className="text-sm font-medium text-surface-700">
-                  {user?.name?.charAt(0)?.toUpperCase() || 'U'}
-                </span>
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-surface-900 truncate">{user?.name}</p>
-                <p className="text-xs text-surface-500 truncate capitalize">
-                  {user?.role?.replace('_', ' ')}
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={logout}
-              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-md transition-colors"
-            >
-              <ArrowRightOnRectangleIcon className="w-5 h-5" />
-              Sign out
-            </button>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-surface-900 truncate">{user?.name}</p>
+            <p className="text-xs text-surface-500 truncate capitalize">
+              {user?.role?.replace('_', ' ')}
+            </p>
           </div>
         </div>
+        <button
+          onClick={logout}
+          className="flex items-center gap-2 w-full px-3 py-2 text-sm text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-md transition-colors"
+        >
+          <ArrowRightOnRectangleIcon className="w-5 h-5" />
+          Sign out
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-surface-50 dark:bg-surface-950">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[80] focus:rounded focus:bg-white focus:p-3 focus:text-brand-800"
+      >
+        Skip to main content
+      </a>
+      <CommandPalette open={palette.open} onOpenChange={palette.setOpen} />
+      <KeyboardShortcutsModal open={shortcuts.open} onClose={() => shortcuts.setOpen(false)} />
+      <aside className="hidden lg:block fixed inset-y-0 left-0 z-50 w-64 bg-white dark:bg-surface-900 border-r border-surface-200 dark:border-surface-800">
+        {navigation}
       </aside>
+      <Dialog
+        open={sidebarOpen}
+        onClose={setSidebarOpen}
+        className="relative z-[70]"
+        aria-label="Navigation"
+      >
+        <div className="fixed inset-0 bg-black/40" aria-hidden="true" />
+        <Dialog.Panel className="fixed inset-y-0 left-0 w-72 max-w-full bg-white dark:bg-surface-900">
+          {navigation}
+        </Dialog.Panel>
+      </Dialog>
 
       {/* Main content */}
       <div className="lg:pl-64">
@@ -393,6 +420,9 @@ export default function Layout() {
             <div className="flex items-center gap-3 min-w-0">
               <button
                 className="lg:hidden p-2 -ml-2 text-surface-600 hover:text-surface-900"
+                aria-label="Open navigation"
+                aria-expanded={sidebarOpen}
+                aria-haspopup="dialog"
                 onClick={() => setSidebarOpen(true)}
               >
                 <Bars3Icon className="w-6 h-6" />
@@ -424,7 +454,11 @@ export default function Layout() {
 
               <NotificationBell />
 
-              <NavLink to="/settings" className="p-2 text-surface-600 hover:text-surface-900">
+              <NavLink
+                to="/settings"
+                aria-label="Settings"
+                className="p-2 text-surface-600 hover:text-surface-900"
+              >
                 <CogIcon className="w-5 h-5" />
               </NavLink>
             </div>
@@ -432,7 +466,7 @@ export default function Layout() {
         </header>
 
         {/* Page content */}
-        <main className="p-4 lg:p-6">
+        <main id="main-content" tabIndex={-1} className="scroll-mt-16 p-4 lg:p-6">
           <ErrorBoundary>
             <Outlet />
           </ErrorBoundary>

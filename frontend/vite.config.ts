@@ -1,12 +1,16 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { createStubMiddleware } from './dev-stubs/_helpers';
-import { bcdrHandlers } from './dev-stubs/bcdr';
-import { meHandlers, workspacesHandlers, tprmConfigHandlers } from './dev-stubs/settings';
-import { peopleHandlers, trainingHandlers, employeeComplianceHandlers } from './dev-stubs/people';
-import { auditDeepHandlers, auditorPortalHandlers } from './dev-stubs/audit-deep';
-import { answerTemplatesHandlers } from './dev-stubs/one-offs';
+import { createStubMiddleware } from './dev-stubs/_helpers.ts';
+import { bcdrHandlers } from './dev-stubs/bcdr.ts';
+import { meHandlers, workspacesHandlers, tprmConfigHandlers } from './dev-stubs/settings.ts';
+import {
+  peopleHandlers,
+  trainingHandlers,
+  employeeComplianceHandlers,
+} from './dev-stubs/people.ts';
+import { auditDeepHandlers, auditorPortalHandlers } from './dev-stubs/audit-deep.ts';
+import { answerTemplatesHandlers } from './dev-stubs/one-offs.ts';
 
 export default defineConfig(({ mode }) => {
   const enableDevStubs = loadEnv(mode, process.cwd(), '').VITE_ENABLE_DEV_STUBS === 'true';
@@ -62,11 +66,58 @@ export default defineConfig(({ mode }) => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              // Reserve startup dependencies before grouping lazy pages by feature.
+              { name: 'react', test: /node_modules\/(react|react-dom|react-router|scheduler)\// },
+              { name: 'shell', tags: ['$initial'] },
+              {
+                name: 'shared-ui',
+                test: /\/src\/(components|hooks)\/|\/lucide-react\//,
+                minShareCount: 2,
+              },
+              {
+                name: 'compliance',
+                test: /\/pages\/(Control|Framework|MappingGaps|ComplianceCalendar)/,
+              },
+              { name: 'data', test: /\/pages\/(Evidence|Polic|Asset|Integrations)/ },
+              { name: 'risk', test: /\/pages\/(Risk|AIRisk)/ },
+              { name: 'tprm', test: /\/pages\/(Vendor|Assessment|Contract|TPRM)/ },
+              { name: 'trust', test: /\/pages\/(Questionnaire|Knowledge|Trust|Answer)/ },
+              { name: 'audit', test: /\/pages\/(Audit|TestProcedures|MyAudit)/ },
+              {
+                name: 'bcdr',
+                test: /\/pages\/(BCDR|DRTest|Runbook|BusinessProcess|RecoveryTeam|CommunicationPlan|ExerciseTemplate)/,
+              },
+              {
+                name: 'people',
+                test: /\/pages\/(Employee|SecurityTraining|TrainingAdmin|Awareness)/,
+              },
+              {
+                name: 'settings',
+                test: /\/pages\/(Settings|MCP|Notification|Config|Workspace|Account|User|Permission|Developer)/,
+              },
+              { name: 'tools', test: /\/pages\/(CustomDashboard|ReportBuilder|ScheduledReports)/ },
+              { name: 'help', test: /\/pages\/Help/ },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
-        '@heroicons/react/24/outline': path.resolve(__dirname, './src/lib/heroicons-outline.ts'),
-        '@heroicons/react/24/solid': path.resolve(__dirname, './src/lib/heroicons-solid.ts'),
-        '@': path.resolve(__dirname, './src'),
+        '@heroicons/react/24/outline': path.resolve(
+          import.meta.dirname,
+          './src/lib/heroicons-outline.ts'
+        ),
+        '@heroicons/react/24/solid': path.resolve(
+          import.meta.dirname,
+          './src/lib/heroicons-solid.ts'
+        ),
+        '@': path.resolve(import.meta.dirname, './src'),
       },
     },
     server: {

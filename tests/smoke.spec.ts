@@ -1,4 +1,4 @@
-import { test, expect, type ConsoleMessage } from '@playwright/test';
+import { test, expect, type ConsoleMessage } from './functional';
 
 /**
  * Visits every static (non :id) route, asserts:

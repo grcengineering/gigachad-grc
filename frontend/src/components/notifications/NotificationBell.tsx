@@ -101,13 +101,20 @@ export default function NotificationBell() {
         setIsOpen(false);
       }
     };
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setIsOpen(false);
+      dropdownRef.current?.querySelector('button')?.focus();
+    };
 
     if (isOpen) {
       document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('keydown', dismiss);
     }
 
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', dismiss);
     };
   }, [isOpen]);
 
@@ -125,6 +132,8 @@ export default function NotificationBell() {
         onClick={() => setIsOpen(!isOpen)}
         className="relative p-2 rounded-lg text-surface-600 hover:text-surface-900 hover:bg-surface-100 focus:outline-none focus:ring-2 focus:ring-brand-500 transition-colors"
         aria-label="Notifications"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? 'notification-panel' : undefined}
       >
         {unreadCount > 0 ? (
           <BellAlertIcon className="h-5 w-5 text-brand-700" />
@@ -142,7 +151,10 @@ export default function NotificationBell() {
 
       {/* Dropdown Panel */}
       {isOpen && (
-        <div className="absolute left-0 mt-2 w-80 bg-white rounded-xl shadow-2xl border border-surface-300 z-[100] overflow-hidden">
+        <div
+          id="notification-panel"
+          className="fixed top-16 inset-x-2 sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-80 max-h-[calc(100dvh-5rem)] overflow-y-auto bg-white rounded-xl shadow-2xl border border-surface-300 z-[100]"
+        >
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 bg-surface-100 border-b border-surface-300">
             <h3 className="text-sm font-semibold text-surface-900">Notifications</h3>

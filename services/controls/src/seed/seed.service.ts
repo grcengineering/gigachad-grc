@@ -1,7 +1,12 @@
 import { Injectable, Logger, ConflictException, Inject } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { Fixture, newManifest } from './demo-manifest';
 import {
   generators,
+  offsetDays,
+  quarterLabel,
   DEMO_CONTROLS,
   DEMO_POLICIES,
   DEMO_VENDORS,
@@ -11,6 +16,7 @@ import {
   DEMO_ASSET_TYPES,
   DEMO_INTEGRATIONS,
   DEMO_AUDITS,
+  DEMO_TRUST_SETTINGS,
 } from './seed-data.generators';
 import { getCatalogFramework, flattenRequirements } from '../frameworks/catalog';
 import {
@@ -77,8 +83,20 @@ export interface SeedResult {
     bcdrPlans: number;
     drTests: number;
     permissionGroups: number;
+    trustConfigurations: number;
   };
   totalRecords: number;
+}
+
+async function organizationHasData(prisma: Prisma.TransactionClient, organizationId: string) {
+  const [controls, vendors, employees, frameworks] = await Promise.all([
+    prisma.control.count({ where: { organizationId } }),
+    prisma.vendor.count({ where: { organizationId } }),
+    prisma.correlatedEmployee.count({ where: { organizationId } }),
+    prisma.framework.count({ where: { organizationId, deletedAt: null } }),
+  ]);
+
+  return controls > 0 || vendors > 0 || employees > 0 || frameworks > 0;
 }
 
 @Injectable()
@@ -89,6 +107,69 @@ export class SeedDataService {
     private readonly prisma: PrismaService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider
   ) {}
+
+  async hasExistingData(organizationId: string): Promise<boolean> {
+    return organizationHasData(this.prisma, organizationId);
+  }
+
+  async isDemoDataLoaded(organizationId: string): Promise<boolean> {
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { settings: true },
+    });
+    return (org?.settings as Prisma.JsonObject)?.demoDataLoaded === true;
+  }
+
+  async loadDemoData(organizationId: string, userId: string): Promise<SeedResult> {
+    this.logger.log(`Loading demo data for organization ${organizationId}`);
+    const uploadPaths: string[] = [];
+    let result: SeedResult;
+    try {
+      result = await this.prisma.$transaction(
+        (tx) => new DemoImport(tx, this.storage, uploadPaths).run(organizationId, userId),
+        // Hundreds of related records plus PDF generation and object storage I/O.
+        { timeout: 120_000, maxWait: 10_000, isolationLevel: 'Serializable' }
+      );
+    } catch (error) {
+      // Storage is outside PostgreSQL. Compensate even if commit itself failed.
+      for (const path of uploadPaths) {
+        try {
+          await this.storage.delete(path);
+        } catch (cleanupError) {
+          this.logger.warn(`Failed to remove demo file ${path}: ${cleanupError}`);
+        }
+      }
+      throw error;
+    }
+    this.logger.log(`Demo data loaded successfully. Total records: ${result.totalRecords}`);
+    return result;
+  }
+}
+
+// Each import has its own transaction client; never rebind the shared Nest service.
+class DemoImport {
+  private readonly logger = new Logger(SeedDataService.name);
+  private readonly now = new Date();
+  private readonly importId = randomUUID();
+  private readonly manifest = newManifest(this.uploadPaths);
+
+  constructor(
+    private readonly prisma: Prisma.TransactionClient,
+    private readonly storage: StorageProvider,
+    private readonly uploadPaths: string[]
+  ) {}
+
+  private fixtureId(category: Fixture): string {
+    const id = randomUUID();
+    this.manifest.ids[category].push(id);
+    return id;
+  }
+
+  private async uploadDemoFile(path: string, contents: Buffer, contentType: string): Promise<void> {
+    // Record the unique key first: a provider can write the file and then reject.
+    this.uploadPaths.push(path);
+    await this.storage.upload(contents, path, { contentType });
+  }
 
   private async renderDemoPdf(title: string, description: string): Promise<Buffer> {
     const document = new PDFDocument({ size: 'LETTER', margin: 54 });
@@ -125,28 +206,19 @@ export class SeedDataService {
     name: string = SEED_ORG_A_NAME,
     slug: string = SEED_ORG_A_SLUG,
     description: string = 'Default organization for GigaChad GRC demo'
-  ): Promise<void> {
+  ): Promise<Prisma.JsonObject> {
     const existing = await this.prisma.organization.findUnique({
       where: { id: organizationId },
+      select: { settings: true },
     });
 
-    if (!existing) {
-      this.logger.log(`Creating organization ${organizationId} (${slug})...`);
-      await this.prisma.organization.create({
-        data: {
-          id: organizationId,
-          name,
-          slug,
-          description,
-          status: 'active',
-          settings: {
-            timezone: 'UTC',
-            dateFormat: 'YYYY-MM-DD',
-          },
-        },
-      });
-      this.logger.log(`Organization ${organizationId} created successfully`);
-    }
+    if (existing) return existing.settings as Prisma.JsonObject;
+
+    const settings = { timezone: 'UTC', dateFormat: 'YYYY-MM-DD' };
+    await this.prisma.organization.create({
+      data: { id: organizationId, name, slug, description, status: 'active', settings },
+    });
+    return settings;
   }
 
   /**
@@ -375,62 +447,23 @@ export class SeedDataService {
     return { controlsCreated, risksCreated, vendorsCreated };
   }
 
-  /**
-   * Check if organization already has data
-   */
-  async hasExistingData(organizationId: string): Promise<boolean> {
-    const [controls, vendors, employees, frameworks] = await Promise.all([
-      this.prisma.control.count({ where: { organizationId } }),
-      this.prisma.vendor.count({ where: { organizationId } }),
-      this.prisma.correlatedEmployee.count({ where: { organizationId } }),
-      this.prisma.framework.count({ where: { organizationId, deletedAt: null } }),
-    ]);
-
-    return controls > 0 || vendors > 0 || employees > 0 || frameworks > 0;
-  }
-
-  /**
-   * Check if demo data is currently loaded
-   */
-  async isDemoDataLoaded(organizationId: string): Promise<boolean> {
-    const org = await this.prisma.organization.findUnique({
-      where: { id: organizationId },
-      select: { settings: true },
-    });
-
-    const settings = org?.settings as Record<string, unknown> | null;
-    return settings?.demoDataLoaded === true;
-  }
-
-  /**
-   * Load all demo data for an organization
-   */
-  async loadDemoData(organizationId: string, userId: string): Promise<SeedResult> {
-    this.logger.log(`Loading demo data for organization ${organizationId}`);
-
-    // Ensure the organization exists (create if not)
-    await this.ensureOrganizationExists(organizationId);
+  async run(organizationId: string, userId: string): Promise<SeedResult> {
+    const settings = await this.ensureOrganizationExists(organizationId);
+    if (settings?.demoDataLoaded === true) {
+      throw new ConflictException('Demo data is already loaded. Reset first to reload.');
+    }
+    if (await organizationHasData(this.prisma, organizationId)) {
+      throw new ConflictException('Organization already has data. Reset first to load demo data.');
+    }
 
     // Ensure the user exists (create if not) - required for foreign key constraints
     await this.ensureUserExists(organizationId, userId);
 
-    // Always ensure RBAC personas + Org B isolation fixtures are present.
-    // These are idempotent and serve e2e tests independently of whether the
-    // bulk demo data has been loaded for the calling org yet.
+    // Include the RBAC personas and isolation fixtures in the same transaction.
     if (organizationId === SEED_ORG_A_ID) {
       await this.ensureOrgARbacUsers(SEED_ORG_A_ID);
     }
     await this.ensureOrgBFixtures();
-
-    // Check if demo data already loaded
-    if (await this.isDemoDataLoaded(organizationId)) {
-      throw new ConflictException('Demo data is already loaded. Reset first to reload.');
-    }
-
-    // Check for existing real data
-    if (await this.hasExistingData(organizationId)) {
-      throw new ConflictException('Organization already has data. Reset first to load demo data.');
-    }
 
     const result: SeedResult = {
       success: false,
@@ -459,138 +492,142 @@ export class SeedDataService {
         bcdrPlans: 0,
         drTests: 0,
         permissionGroups: 0,
+        trustConfigurations: 0,
       },
       totalRecords: 0,
     };
 
-    try {
-      // Create frameworks with requirements
-      const { frameworkIds, requirementIds } = await this.seedFrameworksWithRequirements(
-        organizationId,
-        userId
-      );
-      result.recordsCreated.frameworks = frameworkIds.length;
-      result.recordsCreated.frameworkRequirements = requirementIds.length;
+    // Create frameworks with requirements
+    const { frameworkIds, requirementIds } = await this.seedFrameworksWithRequirements(
+      organizationId,
+      userId
+    );
+    result.recordsCreated.frameworks = frameworkIds.length;
+    result.recordsCreated.frameworkRequirements = requirementIds.length;
 
-      // Create controls with implementations (varied statuses)
-      const { controlIds, implementationIds } = await this.seedControlsWithImplementations(
-        organizationId,
-        userId
-      );
-      result.recordsCreated.controls = controlIds.length;
-      result.recordsCreated.controlImplementations = implementationIds.length;
+    // Create controls with implementations (varied statuses)
+    const { controlIds, implementationIds } = await this.seedControlsWithImplementations(
+      organizationId,
+      userId
+    );
+    result.recordsCreated.controls = controlIds.length;
+    result.recordsCreated.controlImplementations = implementationIds.length;
 
-      // Map controls to framework requirements
-      result.recordsCreated.controlMappings = await this.seedControlMappings(
-        organizationId,
-        controlIds,
-        requirementIds
-      );
+    // Map controls to framework requirements
+    result.recordsCreated.controlMappings = await this.seedControlMappings(
+      userId,
+      controlIds,
+      requirementIds
+    );
 
-      // Create evidence items
-      const evidenceIds = await this.seedEvidence(organizationId, userId);
-      result.recordsCreated.evidence = evidenceIds.length;
+    // Create evidence items
+    const evidenceIds = await this.seedEvidence(organizationId, userId);
+    result.recordsCreated.evidence = evidenceIds.length;
 
-      // Link evidence to controls
-      result.recordsCreated.evidenceLinks = await this.seedEvidenceControlLinks(
-        organizationId,
-        evidenceIds,
-        controlIds,
-        implementationIds,
-        userId
-      );
+    // Link evidence to controls
+    result.recordsCreated.evidenceLinks = await this.seedEvidenceControlLinks(
+      organizationId,
+      evidenceIds,
+      controlIds,
+      implementationIds,
+      userId
+    );
 
-      // Create policies
-      result.recordsCreated.policies = await this.seedPolicies(organizationId, userId);
+    // Create policies
+    result.recordsCreated.policies = await this.seedPolicies(organizationId, userId);
 
-      // Create vendors with assessments
-      const { vendorIds, assessmentCount } = await this.seedVendorsWithAssessments(
-        organizationId,
-        userId
-      );
-      result.recordsCreated.vendors = vendorIds.length;
-      result.recordsCreated.vendorAssessments = assessmentCount;
+    // Create vendors with assessments
+    const { vendorIds, assessmentCount } = await this.seedVendorsWithAssessments(
+      organizationId,
+      userId
+    );
+    result.recordsCreated.vendors = vendorIds.length;
+    result.recordsCreated.vendorAssessments = assessmentCount;
 
-      // Create risks
-      result.recordsCreated.risks = await this.seedRisks(organizationId, userId);
+    // Create risks
+    result.recordsCreated.risks = await this.seedRisks(organizationId, userId);
 
-      // Create reusable threat scenarios
-      result.recordsCreated.riskScenarios = await this.seedRiskScenarios(organizationId, userId);
+    // Create reusable threat scenarios
+    result.recordsCreated.riskScenarios = await this.seedRiskScenarios(organizationId, userId);
 
-      // Create employees
-      const employeeIds = await this.seedEmployees(organizationId);
-      result.recordsCreated.employees = employeeIds.length;
+    // Create employees
+    const employeeIds = await this.seedEmployees(organizationId);
+    result.recordsCreated.employees = employeeIds.length;
 
-      // Create training records for employees
-      result.recordsCreated.trainingRecords = await this.seedTrainingRecords(
-        organizationId,
-        employeeIds
-      );
+    // Create training records for employees
+    result.recordsCreated.trainingRecords = await this.seedTrainingRecords(
+      organizationId,
+      employeeIds
+    );
 
-      // Create background checks for employees
-      result.recordsCreated.backgroundChecks = await this.seedBackgroundChecks(
-        organizationId,
-        employeeIds
-      );
+    // Create background checks for employees
+    result.recordsCreated.backgroundChecks = await this.seedBackgroundChecks(
+      organizationId,
+      employeeIds
+    );
 
-      // Create assets
-      result.recordsCreated.assets = await this.seedAssets(organizationId, userId, employeeIds);
+    // Create assets
+    result.recordsCreated.assets = await this.seedAssets(organizationId, userId, employeeIds);
 
-      // Create integrations
-      result.recordsCreated.integrations = await this.seedIntegrations(organizationId, userId);
+    // Create integrations
+    await this.seedIntegrations(organizationId, userId);
+    // Includes the two source integrations used for training and background checks.
+    result.recordsCreated.integrations = this.manifest.ids.integrations.length;
 
-      // Create audits
-      result.recordsCreated.audits = await this.seedAudits(organizationId, userId);
+    // Create audits
+    const audits = await this.seedAudits(organizationId, userId);
+    result.recordsCreated.audits = audits.length;
 
-      // Create audit findings for each audit
-      result.recordsCreated.auditFindings = await this.seedAuditFindings(organizationId, userId);
+    // Create audit findings for each audit
+    result.recordsCreated.auditFindings = await this.seedAuditFindings(
+      organizationId,
+      userId,
+      audits
+    );
 
-      // Create audit log entries for activity feed
-      result.recordsCreated.auditLogs = await this.seedAuditLogEntries(organizationId, userId);
+    // Create audit log entries for activity feed
+    result.recordsCreated.auditLogs = await this.seedAuditLogEntries(organizationId, userId);
 
-      // Create BC/DR data
-      const bcdrResult = await this.seedBCDRData(organizationId, userId);
-      result.recordsCreated.bcdrProcesses = bcdrResult.processes;
-      result.recordsCreated.bcdrPlans = bcdrResult.plans;
-      result.recordsCreated.drTests = bcdrResult.tests;
+    // Create BC/DR data
+    const bcdrResult = await this.seedBCDRData(organizationId, userId);
+    result.recordsCreated.bcdrProcesses = bcdrResult.processes;
+    result.recordsCreated.bcdrPlans = bcdrResult.plans;
+    result.recordsCreated.drTests = bcdrResult.tests;
 
-      // Create permission groups
-      result.recordsCreated.permissionGroups = await this.seedPermissionGroups(organizationId);
+    // Create permission groups
+    result.recordsCreated.permissionGroups = await this.seedPermissionGroups(organizationId);
 
-      // Create trust configuration
-      await this.seedTrustConfiguration(organizationId);
+    // Create trust configuration
+    await this.seedTrustConfiguration(organizationId);
+    result.recordsCreated.trustConfigurations = this.manifest.trust ? 1 : 0;
 
-      // Mark demo data as loaded
-      await this.prisma.organization.update({
-        where: { id: organizationId },
-        data: {
-          settings: {
-            demoDataLoaded: true,
-            demoDataLoadedAt: new Date().toISOString(),
-            demoDataLoadedBy: userId,
-          },
+    // Mark demo data as loaded
+    await this.prisma.organization.update({
+      where: { id: organizationId },
+      data: {
+        settings: {
+          ...settings,
+          demoDataLoaded: true,
+          demoDataImportId: this.importId,
+          demoDataLoadedAt: new Date().toISOString(),
+          demoDataLoadedBy: userId,
         },
-      });
+      },
+    });
 
-      // Calculate total
-      result.totalRecords = Object.values(result.recordsCreated).reduce((a, b) => a + b, 0);
-      result.success = true;
+    // Calculate total
+    result.totalRecords = Object.values(result.recordsCreated).reduce((a, b) => a + b, 0);
+    result.success = true;
 
-      this.logger.log(`Demo data loaded successfully. Total records: ${result.totalRecords}`);
+    // Create audit log entry
+    await this.createAuditLogEntry(
+      organizationId,
+      userId,
+      'demo_data_loaded',
+      JSON.parse(JSON.stringify(result))
+    );
 
-      // Create audit log entry
-      await this.createAuditLogEntry(
-        organizationId,
-        userId,
-        'demo_data_loaded',
-        JSON.parse(JSON.stringify(result))
-      );
-
-      return result;
-    } catch (error) {
-      this.logger.error(`Failed to load demo data: ${error}`);
-      throw error;
-    }
+    return result;
   }
 
   private async seedFrameworksWithRequirements(
@@ -607,14 +644,14 @@ export class SeedDataService {
     for (const catalogId of catalogFrameworkIds) {
       const catalogFramework = getCatalogFramework(catalogId);
       if (!catalogFramework) {
-        this.logger.warn(`Catalog framework not found: ${catalogId}`);
-        continue;
+        throw new Error(`Catalog framework not found: ${catalogId}`);
       }
 
       // Create the framework with the catalog ID as the type
       // This allows the Framework Library to recognize it as "activated"
       const created = await this.prisma.framework.create({
         data: {
+          id: this.fixtureId('frameworks'),
           type: catalogId, // Use catalog ID so it shows as activated in Framework Library
           name: catalogFramework.name,
           description: catalogFramework.description,
@@ -636,6 +673,7 @@ export class SeedDataService {
 
         const reqCreated = await this.prisma.frameworkRequirement.create({
           data: {
+            id: this.fixtureId('requirements'),
             frameworkId: created.id,
             parentId,
             reference: req.reference,
@@ -686,6 +724,7 @@ export class SeedDataService {
       const control = DEMO_CONTROLS[i];
       const created = await this.prisma.control.create({
         data: {
+          id: this.fixtureId('controls'),
           organizationId,
           controlId: control.code,
           title: control.title,
@@ -700,6 +739,7 @@ export class SeedDataService {
         'implemented' | 'in_progress' | 'not_started' | 'not_applicable';
       const implementation = await this.prisma.controlImplementation.create({
         data: {
+          id: this.fixtureId('implementations'),
           controlId: created.id,
           organizationId,
           status,
@@ -736,7 +776,7 @@ export class SeedDataService {
   }
 
   private async seedControlMappings(
-    organizationId: string,
+    userId: string,
     controlIds: string[],
     requirementIds: string[]
   ): Promise<number> {
@@ -750,33 +790,22 @@ export class SeedDataService {
         .slice(0, numMappings);
 
       for (const requirementId of selectedRequirements) {
-        try {
-          // Get the framework ID from the requirement
-          const requirement = await this.prisma.frameworkRequirement.findUnique({
-            where: { id: requirementId },
-            select: { frameworkId: true },
-          });
-
-          if (requirement) {
-            // Get a valid user ID for createdBy
-            const users = await this.prisma.user.findMany({ take: 1 });
-            const createdBy = users[0]?.id || 'system';
-
-            await this.prisma.controlMapping.create({
-              data: {
-                frameworkId: requirement.frameworkId,
-                controlId,
-                requirementId,
-                mappingType: 'primary',
-                notes: 'Auto-mapped by demo data seeder',
-                createdBy,
-              },
-            });
-            count++;
-          }
-        } catch {
-          // Skip duplicate mappings
-        }
+        const requirement = await this.prisma.frameworkRequirement.findUniqueOrThrow({
+          where: { id: requirementId },
+          select: { frameworkId: true },
+        });
+        await this.prisma.controlMapping.create({
+          data: {
+            id: this.fixtureId('mappings'),
+            frameworkId: requirement.frameworkId,
+            controlId,
+            requirementId,
+            mappingType: 'primary',
+            notes: 'Auto-mapped by demo data seeder',
+            createdBy: userId,
+          },
+        });
+        count++;
       }
     }
 
@@ -796,14 +825,16 @@ export class SeedDataService {
         description: 'Monthly AWS Security Hub findings and compliance status',
       },
       {
-        title: 'Penetration Test Report Q4 2024',
+        title: 'Penetration Test Report',
+        period: 'quarter',
         type: 'report',
         source: 'manual',
         category: 'Security Testing',
         description: 'External penetration test results from third-party assessor',
       },
       {
-        title: 'Access Review Export - November 2024',
+        title: 'Access Review Export',
+        period: 'month',
         type: 'export',
         source: 'okta',
         category: 'Access Control',
@@ -934,23 +965,34 @@ export class SeedDataService {
 
     for (let i = 0; i < evidenceItems.length; i++) {
       const item = evidenceItems[i];
-      const collectedDate = new Date(Date.now() - Math.random() * 180 * 24 * 60 * 60 * 1000);
+      const collectedDate = offsetDays(this.now, -Math.random() * 180);
+      if (item.period === 'quarter') item.title += ` ${quarterLabel(collectedDate)}`;
+      if (item.period === 'month') {
+        item.title += ` - ${collectedDate.toLocaleDateString('en-US', {
+          month: 'long',
+          year: 'numeric',
+          timeZone: 'UTC',
+        })}`;
+      }
       const isScreenshot = item.type === 'screenshot';
       const extension = isScreenshot ? 'png' : 'pdf';
       const filename = `${item.title.toLowerCase().replace(/[^a-z0-9]/g, '_')}.${extension}`;
-      const storagePath = `evidence/${organizationId}/${Date.now()}-${i}.${extension}`;
+      const storagePath = `evidence/${organizationId}/${randomUUID()}.${extension}`;
       const contents = isScreenshot
         ? Buffer.from(
             'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
             'base64'
           )
         : await this.renderDemoPdf(item.title, item.description);
-      await this.storage.upload(contents, storagePath, {
-        contentType: isScreenshot ? 'image/png' : 'application/pdf',
-      });
+      await this.uploadDemoFile(
+        storagePath,
+        contents,
+        isScreenshot ? 'image/png' : 'application/pdf'
+      );
 
       const evidence = await this.prisma.evidence.create({
         data: {
+          id: this.fixtureId('evidence'),
           organization: { connect: { id: organizationId } },
           title: item.title,
           description: item.description,
@@ -993,20 +1035,17 @@ export class SeedDataService {
         .slice(0, numLinks);
 
       for (const idx of selectedIndices) {
-        try {
-          await this.prisma.evidenceControlLink.create({
-            data: {
-              evidenceId,
-              controlId: controlIds[idx],
-              implementationId: implementationIds[idx],
-              linkedBy: userId,
-              notes: 'Linked by demo data seeder',
-            },
-          });
-          count++;
-        } catch {
-          // Skip duplicates
-        }
+        await this.prisma.evidenceControlLink.create({
+          data: {
+            id: this.fixtureId('evidenceLinks'),
+            evidenceId,
+            controlId: controlIds[idx],
+            implementationId: implementationIds[idx],
+            linkedBy: userId,
+            notes: 'Linked by demo data seeder',
+          },
+        });
+        count++;
       }
     }
 
@@ -1019,13 +1058,12 @@ export class SeedDataService {
     for (let index = 0; index < DEMO_POLICIES.length; index++) {
       const policy = DEMO_POLICIES[index];
       const filename = `${policy.title.toLowerCase().replace(/[^a-z0-9]/g, '_')}.pdf`;
-      const storagePath = `policies/${organizationId}/${Date.now()}-${index}.pdf`;
+      const storagePath = `policies/${organizationId}/${randomUUID()}.pdf`;
       const contents = await this.renderDemoPdf(policy.title, policy.description);
-      await this.storage.upload(contents, storagePath, {
-        contentType: 'application/pdf',
-      });
+      await this.uploadDemoFile(storagePath, contents, 'application/pdf');
       await this.prisma.policy.create({
         data: {
+          id: this.fixtureId('policies'),
           organizationId,
           title: policy.title,
           description: policy.description,
@@ -1039,9 +1077,9 @@ export class SeedDataService {
           ownerId: userId,
           createdBy: userId,
           updatedBy: userId,
-          effectiveDate: new Date('2024-01-01'),
-          lastReviewedAt: new Date('2024-06-01'),
-          nextReviewDue: new Date('2025-06-01'),
+          effectiveDate: offsetDays(this.now, -365),
+          lastReviewedAt: offsetDays(this.now, -180),
+          nextReviewDue: offsetDays(this.now, 185),
         },
       });
       count++;
@@ -1070,6 +1108,7 @@ export class SeedDataService {
       const vendor = DEMO_VENDORS[i];
       const created = await this.prisma.vendor.create({
         data: {
+          id: this.fixtureId('vendors'),
           organizationId,
           vendorId: `VND-${String(vendorCounter++).padStart(3, '0')}`,
           name: vendor.name,
@@ -1127,6 +1166,7 @@ export class SeedDataService {
 
         await this.prisma.vendorAssessment.create({
           data: {
+            id: this.fixtureId('assessments'),
             vendorId: created.id,
             organizationId,
             assessmentType,
@@ -1181,6 +1221,7 @@ export class SeedDataService {
       const mappedImpact = mapImpact(risk.impact);
       await this.prisma.risk.create({
         data: {
+          id: this.fixtureId('risks'),
           organizationId,
           riskId: `RISK-${String(i + 1).padStart(3, '0')}`,
           title: risk.title,
@@ -1210,6 +1251,7 @@ export class SeedDataService {
   private async seedRiskScenarios(organizationId: string, userId: string): Promise<number> {
     const result = await this.prisma.riskScenarioTemplate.createMany({
       data: DEMO_RISK_SCENARIOS.map((scenario) => ({
+        id: this.fixtureId('scenarios'),
         organizationId,
         ...scenario,
         createdBy: userId,
@@ -1220,12 +1262,13 @@ export class SeedDataService {
   }
 
   private async seedEmployees(organizationId: string): Promise<string[]> {
-    const employees = generators.generateEmployees(50);
+    const employees = generators.generateEmployees(50, this.now);
     const ids: string[] = [];
 
     for (const employee of employees) {
       const created = await this.prisma.correlatedEmployee.create({
         data: {
+          id: this.fixtureId('employees'),
           organizationId,
           email: employee.email,
           firstName: employee.firstName,
@@ -1255,6 +1298,7 @@ export class SeedDataService {
     // Create a fake integration for training data
     const integration = await this.prisma.integration.create({
       data: {
+        id: this.fixtureId('integrations'),
         organizationId,
         type: 'knowbe4',
         name: 'KnowBe4 (Demo)',
@@ -1276,19 +1320,23 @@ export class SeedDataService {
       for (const course of courses) {
         const isCompleted = Math.random() > 0.2;
         const isOverdue = !isCompleted && Math.random() > 0.7;
+        const dueDate =
+          isCompleted || isOverdue
+            ? this.randomDate(offsetDays(this.now, -90), offsetDays(this.now, -1))
+            : this.randomDate(offsetDays(this.now, 1), offsetDays(this.now, 29));
+        const assignedAt = offsetDays(dueDate, -30);
 
         await this.prisma.employeeTrainingRecord.create({
           data: {
+            id: this.fixtureId('training'),
             correlatedEmployeeId: employeeId,
             integrationId: integration.id,
             courseName: course.name,
             courseType: course.type,
             status: isCompleted ? 'completed' : isOverdue ? 'overdue' : 'assigned',
-            assignedAt: this.randomDate(new Date('2024-10-01'), new Date('2025-01-01')),
-            dueDate: this.randomDate(new Date('2025-01-01'), new Date('2025-03-01')),
-            completedAt: isCompleted
-              ? this.randomDate(new Date('2024-11-01'), new Date('2025-01-15'))
-              : null,
+            assignedAt,
+            dueDate,
+            completedAt: isCompleted ? this.randomDate(assignedAt, dueDate) : null,
             score: isCompleted ? Math.floor(Math.random() * 30) + 70 : null,
           },
         });
@@ -1308,6 +1356,7 @@ export class SeedDataService {
     // Create a fake integration for background checks
     const integration = await this.prisma.integration.create({
       data: {
+        id: this.fixtureId('integrations'),
         organizationId,
         type: 'checkr',
         name: 'Checkr (Demo)',
@@ -1323,19 +1372,21 @@ export class SeedDataService {
       // 90% of employees have background checks
       if (Math.random() > 0.1) {
         const status = Math.random() > 0.95 ? 'pending' : 'clear';
-        const completedAt =
+        const initiatedAt =
           status === 'clear'
-            ? this.randomDate(new Date('2023-01-01'), new Date('2024-12-01'))
-            : null;
+            ? this.randomDate(offsetDays(this.now, -730), offsetDays(this.now, -14))
+            : offsetDays(this.now, -3);
+        const completedAt = status === 'clear' ? offsetDays(initiatedAt, 7) : null;
 
         await this.prisma.employeeBackgroundCheck.create({
           data: {
+            id: this.fixtureId('checks'),
             correlatedEmployeeId: employeeId,
             integrationId: integration.id,
             externalId: `BGC-${Date.now()}-${count}`,
             status,
             checkType: 'criminal',
-            initiatedAt: this.randomDate(new Date('2023-01-01'), new Date('2024-11-01')),
+            initiatedAt,
             completedAt,
             expiresAt: completedAt
               ? new Date(completedAt.getTime() + 365 * 3 * 24 * 60 * 60 * 1000)
@@ -1361,6 +1412,7 @@ export class SeedDataService {
       const laptop = DEMO_ASSET_TYPES.laptops[i % DEMO_ASSET_TYPES.laptops.length];
       await this.prisma.asset.create({
         data: {
+          id: this.fixtureId('assets'),
           organizationId,
           name: laptop.name,
           type: 'workstation',
@@ -1382,6 +1434,7 @@ export class SeedDataService {
     for (const server of DEMO_ASSET_TYPES.servers) {
       await this.prisma.asset.create({
         data: {
+          id: this.fixtureId('assets'),
           organizationId,
           name: server.name,
           type: 'server',
@@ -1398,6 +1451,7 @@ export class SeedDataService {
     for (const cloud of DEMO_ASSET_TYPES.cloud) {
       await this.prisma.asset.create({
         data: {
+          id: this.fixtureId('assets'),
           organizationId,
           name: cloud.name,
           type: 'application',
@@ -1413,12 +1467,11 @@ export class SeedDataService {
     return count;
   }
 
-  private async seedIntegrations(organizationId: string, userId: string): Promise<number> {
-    let count = 0;
-
+  private async seedIntegrations(organizationId: string, userId: string): Promise<void> {
     for (const integration of DEMO_INTEGRATIONS) {
       await this.prisma.integration.create({
         data: {
+          id: this.fixtureId('integrations'),
           organizationId,
           type: integration.type,
           name: integration.name,
@@ -1429,14 +1482,11 @@ export class SeedDataService {
           updatedBy: userId,
         },
       });
-      count++;
     }
-
-    return count;
   }
 
-  private async seedAudits(organizationId: string, userId: string): Promise<number> {
-    let count = 0;
+  private async seedAudits(organizationId: string, userId: string) {
+    const audits: { id: string; start: Date; end: Date }[] = [];
     let auditCounter = 1;
 
     // Map demo status values to valid AuditStatus enum values
@@ -1456,11 +1506,14 @@ export class SeedDataService {
     };
 
     for (const audit of DEMO_AUDITS) {
-      await this.prisma.audit.create({
+      const start = offsetDays(this.now, audit.startDay);
+      const end = offsetDays(this.now, audit.endDay);
+      const created = await this.prisma.audit.create({
         data: {
+          id: this.fixtureId('audits'),
           organizationId,
           auditId: `AUD-${String(auditCounter++).padStart(3, '0')}`,
-          name: audit.name,
+          name: `${audit.name} ${quarterLabel(start)}`,
           auditType:
             audit.type === 'soc2_type2'
               ? 'external'
@@ -1472,8 +1525,8 @@ export class SeedDataService {
                     ? 'external'
                     : 'internal',
           status: mapStatus(audit.status) as any,
-          plannedStartDate: audit.startDate,
-          plannedEndDate: audit.endDate,
+          plannedStartDate: start,
+          plannedEndDate: end,
           isExternal: audit.type !== 'internal',
           auditFirm: audit.auditor,
           framework:
@@ -1481,22 +1534,18 @@ export class SeedDataService {
           createdBy: userId,
         },
       });
-      count++;
+      audits.push({ id: created.id, start, end });
     }
 
-    return count;
+    return audits;
   }
 
-  private async seedAuditFindings(organizationId: string, userId: string): Promise<number> {
+  private async seedAuditFindings(
+    organizationId: string,
+    userId: string,
+    audits: { id: string; start: Date; end: Date }[]
+  ): Promise<number> {
     let count = 0;
-
-    // Get all audits for this organization
-    const audits = await this.prisma.audit.findMany({
-      where: { organizationId },
-      select: { id: true, name: true },
-    });
-
-    if (audits.length === 0) return 0;
 
     const findingSeverities = ['critical', 'high', 'medium', 'low', 'observation'];
     const findingStatuses = [
@@ -1550,6 +1599,7 @@ export class SeedDataService {
 
     let findingCounter = 1;
     for (const audit of audits) {
+      if (audit.start > this.now) continue;
       // Create 2-5 findings per audit
       const numFindings = Math.floor(Math.random() * 4) + 2;
       const selectedTemplates = findingTemplates
@@ -1563,6 +1613,7 @@ export class SeedDataService {
 
         await this.prisma.auditFinding.create({
           data: {
+            id: this.fixtureId('findings'),
             organizationId,
             auditId: audit.id,
             findingNumber: `FND-${String(findingCounter++).padStart(3, '0')}`,
@@ -1571,10 +1622,10 @@ export class SeedDataService {
             category,
             severity,
             status,
-            identifiedAt: this.randomDate(new Date('2024-09-01'), new Date('2025-01-15')),
+            identifiedAt: this.randomDate(audit.start, audit.end < this.now ? audit.end : this.now),
             targetDate:
               status !== 'resolved'
-                ? this.randomDate(new Date('2025-02-01'), new Date('2025-06-30'))
+                ? this.randomDate(offsetDays(this.now, 1), offsetDays(this.now, 120))
                 : null,
             recommendation: `Implement corrective action to address ${template.title.toLowerCase()}.`,
             identifiedBy: userId,
@@ -1643,6 +1694,7 @@ export class SeedDataService {
 
       await this.prisma.auditLog.create({
         data: {
+          id: this.fixtureId('activity'),
           organizationId,
           userId,
           action: template.action,
@@ -1668,139 +1720,151 @@ export class SeedDataService {
   ): Promise<{ processes: number; plans: number; tests: number }> {
     const result = { processes: 0, plans: 0, tests: 0 };
 
-    try {
-      // Seed Business Processes
-      const processData = [
-        {
-          name: 'Customer Order Processing',
-          criticalityTier: 'tier_1_critical',
-          rtoHours: 4,
-          rpoHours: 1,
-          department: 'Operations',
-        },
-        {
-          name: 'Payment Processing',
-          criticalityTier: 'tier_1_critical',
-          rtoHours: 2,
-          rpoHours: 0.5,
-          department: 'Finance',
-        },
-        {
-          name: 'Customer Support Portal',
-          criticalityTier: 'tier_2_essential',
-          rtoHours: 8,
-          rpoHours: 4,
-          department: 'Support',
-        },
-        {
-          name: 'HR Onboarding System',
-          criticalityTier: 'tier_3_important',
-          rtoHours: 24,
-          rpoHours: 12,
-          department: 'Human Resources',
-        },
-        {
-          name: 'Marketing Website',
-          criticalityTier: 'tier_3_important',
-          rtoHours: 48,
-          rpoHours: 24,
-          department: 'Marketing',
-        },
-        {
-          name: 'Internal Wiki',
-          criticalityTier: 'tier_4_deferrable',
-          rtoHours: 72,
-          rpoHours: 48,
-          department: 'IT',
-        },
-      ];
+    // Seed Business Processes
+    const processData = [
+      {
+        name: 'Customer Order Processing',
+        criticalityTier: 'tier_1_critical',
+        rtoHours: 4,
+        rpoHours: 1,
+        department: 'Operations',
+      },
+      {
+        name: 'Payment Processing',
+        criticalityTier: 'tier_1_critical',
+        rtoHours: 2,
+        rpoHours: 1,
+        department: 'Finance',
+      },
+      {
+        name: 'Customer Support Portal',
+        criticalityTier: 'tier_2_essential',
+        rtoHours: 8,
+        rpoHours: 4,
+        department: 'Support',
+      },
+      {
+        name: 'HR Onboarding System',
+        criticalityTier: 'tier_3_important',
+        rtoHours: 24,
+        rpoHours: 12,
+        department: 'Human Resources',
+      },
+      {
+        name: 'Marketing Website',
+        criticalityTier: 'tier_3_important',
+        rtoHours: 48,
+        rpoHours: 24,
+        department: 'Marketing',
+      },
+      {
+        name: 'Internal Wiki',
+        criticalityTier: 'tier_4_standard',
+        rtoHours: 72,
+        rpoHours: 48,
+        department: 'IT',
+      },
+    ];
 
-      const _processIds: string[] = [];
-      let processCounter = 1;
+    let processCounter = 1;
 
-      for (const proc of processData) {
-        const created = await this.prisma.$executeRaw`
-          INSERT INTO bcdr.business_processes (
-            id, organization_id, process_id, name, criticality_tier, 
-            rto_hours, rpo_hours, department, is_active, created_by, created_at, updated_at
-          ) VALUES (
-            gen_random_uuid(), ${organizationId}, ${'BP-' + String(processCounter++).padStart(3, '0')},
-            ${proc.name}, ${proc.criticalityTier}, ${proc.rtoHours}, ${proc.rpoHours},
-            ${proc.department}, true, ${userId}, NOW(), NOW()
-          )
-          ON CONFLICT DO NOTHING
-        `;
-        if (created > 0) result.processes++;
+    for (const proc of processData) {
+      const id = randomUUID();
+      const created = await this.prisma.$executeRaw`
+        INSERT INTO bcdr.business_processes (
+          id, organization_id, process_id, name, criticality_tier, rto_hours, rpo_hours, department, created_by
+        ) VALUES (
+          ${id}::uuid, ${organizationId}, ${'BP-' + String(processCounter++).padStart(3, '0')},
+          ${proc.name}, ${proc.criticalityTier}::bcdr.criticality_tier,
+          ${proc.rtoHours}::integer, ${proc.rpoHours}::integer, ${proc.department}, ${userId}
+        )
+        ON CONFLICT (organization_id, process_id) DO NOTHING
+      `;
+      if (created > 0) {
+        this.manifest.ids.processes.push(id);
+        result.processes++;
       }
-
-      // Seed BC/DR Plans
-      const planData = [
-        {
-          title: 'Enterprise Business Continuity Plan',
-          type: 'business_continuity',
-          status: 'published',
-        },
-        { title: 'IT Disaster Recovery Plan', type: 'disaster_recovery', status: 'published' },
-        { title: 'Crisis Communication Plan', type: 'crisis_communication', status: 'published' },
-        { title: 'Data Center Failover Plan', type: 'disaster_recovery', status: 'draft' },
-      ];
-
-      let planCounter = 1;
-      for (const plan of planData) {
-        const created = await this.prisma.$executeRaw`
-          INSERT INTO bcdr.bcdr_plans (
-            id, organization_id, plan_id, title, plan_type, status,
-            created_by, created_at, updated_at
-          ) VALUES (
-            gen_random_uuid(), ${organizationId}, ${'BCDR-' + String(planCounter++).padStart(3, '0')},
-            ${plan.title}, ${plan.type}, ${plan.status},
-            ${userId}, NOW(), NOW()
-          )
-          ON CONFLICT DO NOTHING
-        `;
-        if (created > 0) result.plans++;
-      }
-
-      // Seed DR Tests
-      const testData = [
-        {
-          name: 'Q4 2024 Tabletop Exercise',
-          testType: 'tabletop',
-          status: 'completed',
-          result: 'passed',
-        },
-        {
-          name: 'Q1 2025 Failover Test',
-          testType: 'functional',
-          status: 'completed',
-          result: 'passed_with_issues',
-        },
-        { name: 'Q2 2025 Full DR Test', testType: 'full', status: 'scheduled', result: null },
-      ];
-
-      let testCounter = 1;
-      for (const test of testData) {
-        const created = await this.prisma.$executeRaw`
-          INSERT INTO bcdr.dr_tests (
-            id, organization_id, test_id, name, test_type, status, result,
-            scheduled_date, created_by, created_at, updated_at
-          ) VALUES (
-            gen_random_uuid(), ${organizationId}, ${'DRT-' + String(testCounter++).padStart(3, '0')},
-            ${test.name}, ${test.testType}, ${test.status}, ${test.result},
-            ${test.status === 'scheduled' ? new Date(Date.now() + 90 * 24 * 60 * 60 * 1000) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)},
-            ${userId}, NOW(), NOW()
-          )
-          ON CONFLICT DO NOTHING
-        `;
-        if (created > 0) result.tests++;
-      }
-
-      this.logger.log(
-        `Seeded BC/DR data: ${result.processes} processes, ${result.plans} plans, ${result.tests} tests`
-      );
-    } catch (error) {
-      this.logger.warn(`BC/DR seeding skipped (tables may not exist): ${error}`);
     }
+
+    // Seed BC/DR Plans
+    const planData = [
+      {
+        title: 'Enterprise Business Continuity Plan',
+        type: 'business_continuity',
+        status: 'published',
+      },
+      { title: 'IT Disaster Recovery Plan', type: 'disaster_recovery', status: 'published' },
+      { title: 'Crisis Communication Plan', type: 'crisis_communication', status: 'published' },
+      { title: 'Data Center Failover Plan', type: 'disaster_recovery', status: 'draft' },
+    ];
+
+    let planCounter = 1;
+    for (const plan of planData) {
+      const id = randomUUID();
+      const created = await this.prisma.$executeRaw`
+        INSERT INTO bcdr.bcdr_plans (
+          id, organization_id, plan_id, title, plan_type, status, created_by
+        ) VALUES (
+          ${id}::uuid, ${organizationId}, ${'BCDR-' + String(planCounter++).padStart(3, '0')},
+          ${plan.title}, ${plan.type}::bcdr.plan_type, ${plan.status}::bcdr.plan_status, ${userId}
+        )
+        ON CONFLICT (organization_id, plan_id) DO NOTHING
+      `;
+      if (created > 0) {
+        this.manifest.ids.plans.push(id);
+        result.plans++;
+      }
+    }
+
+    // Seed DR Tests
+    const testData = [
+      {
+        name: 'Tabletop Exercise',
+        day: -120,
+        testType: 'tabletop',
+        status: 'completed',
+        result: 'passed',
+      },
+      {
+        name: 'Failover Test',
+        day: -30,
+        testType: 'parallel',
+        status: 'completed',
+        result: 'passed_with_issues',
+      },
+      {
+        name: 'Full DR Test',
+        day: 90,
+        testType: 'full_interruption',
+        status: 'scheduled',
+        result: null,
+      },
+    ];
+
+    let testCounter = 1;
+    for (const test of testData) {
+      const id = randomUUID();
+      const scheduledDate = offsetDays(this.now, test.day);
+      const name = `${quarterLabel(scheduledDate)} ${test.name}`;
+      const created = await this.prisma.$executeRaw`
+        INSERT INTO bcdr.dr_tests (
+          id, organization_id, test_id, name, test_type, status, result, scheduled_date, created_by
+        ) VALUES (
+          ${id}::uuid, ${organizationId}, ${'DRT-' + String(testCounter++).padStart(3, '0')},
+          ${name}, ${test.testType}::bcdr.test_type, ${test.status}::bcdr.test_status,
+          ${test.result}::bcdr.test_result, ${scheduledDate.toISOString().slice(0, 10)}::date, ${userId}
+        )
+        ON CONFLICT (organization_id, test_id) DO NOTHING
+      `;
+      if (created > 0) {
+        this.manifest.ids.tests.push(id);
+        result.tests++;
+      }
+    }
+
+    this.logger.log(
+      `Seeded BC/DR data: ${result.processes} processes, ${result.plans} plans, ${result.tests} tests`
+    );
 
     return result;
   }
@@ -1937,34 +2001,19 @@ export class SeedDataService {
   }
 
   private async seedTrustConfiguration(organizationId: string): Promise<void> {
-    try {
-      // Check if trust config already exists
-      const existing = await this.prisma.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM trust.trust_config WHERE organization_id = ${organizationId} LIMIT 1
-      `;
-
-      if (existing.length === 0) {
-        await this.prisma.$executeRaw`
-          INSERT INTO trust.trust_config (
-            id, organization_id,
-            sla_settings, assignment_settings, kb_settings, 
-            trust_center_settings, ai_settings,
-            created_at, updated_at
-          ) VALUES (
-            gen_random_uuid(), ${organizationId},
-            '{"urgent":{"targetHours":24,"warningHours":12},"high":{"targetHours":48,"warningHours":24},"medium":{"targetHours":120,"warningHours":72},"low":{"targetHours":240,"warningHours":168}}'::jsonb,
-            '{"enableAutoAssignment":true}'::jsonb,
-            '{"requireApprovalForNewEntries":false,"autoSuggestFromKB":true,"trackUsageMetrics":true}'::jsonb,
-            '{"enabled":true,"allowAnonymousAccess":false,"customDomain":null}'::jsonb,
-            '{"enabled":false,"autoCategorizationEnabled":false,"answerSuggestionsEnabled":false}'::jsonb,
-            NOW(), NOW()
-          )
-          ON CONFLICT DO NOTHING
-        `;
-        this.logger.log('Seeded trust configuration');
-      }
-    } catch (error) {
-      this.logger.warn(`Trust configuration seeding skipped (table may not exist): ${error}`);
+    // Both operations share the import's serializable snapshot. Never claim a
+    // pre-existing config, even if its values are identical to the demo defaults.
+    const existing = await this.prisma.trustConfiguration.findUnique({
+      where: { organizationId },
+      select: { id: true },
+    });
+    const config = await this.prisma.trustConfiguration.upsert({
+      where: { organizationId },
+      update: {}, // Retain any existing organization configuration.
+      create: { organizationId, ...DEMO_TRUST_SETTINGS },
+    });
+    if (!existing) {
+      this.manifest.trust = { id: config.id, updatedAt: config.updatedAt.toISOString() };
     }
   }
 
@@ -1976,6 +2025,8 @@ export class SeedDataService {
   ): Promise<void> {
     await this.prisma.auditLog.create({
       data: {
+        id: this.importId,
+        metadata: this.manifest,
         organization: { connect: { id: organizationId } },
         userId,
         action,

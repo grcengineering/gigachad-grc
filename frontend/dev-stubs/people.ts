@@ -2,7 +2,7 @@
  * People / Training dev stubs.
  */
 
-import { type StubHandler } from './_helpers';
+import type { StubHandler } from './_helpers.ts';
 
 export const peopleHandlers: StubHandler[] = [
   {

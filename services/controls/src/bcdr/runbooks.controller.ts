@@ -98,6 +98,18 @@ export class RunbooksController {
     return this.runbooksService.addStep(id, user.userId, dto);
   }
 
+  // Register the literal route before :stepNumber so Express doesn't consume "reorder".
+  @Put(':id/steps/reorder')
+  @ApiOperation({ summary: 'Reorder runbook steps' })
+  @ApiParam({ name: 'id', description: 'Runbook ID' })
+  async reorderSteps(
+    @Param('id') id: string,
+    @CurrentUser() user: UserContext,
+    @Body('stepIds') stepIds: string[]
+  ) {
+    return this.runbooksService.reorderSteps(id, user.organizationId, stepIds);
+  }
+
   @Put(':id/steps/:stepNumber')
   @ApiOperation({ summary: 'Update a runbook step' })
   @ApiParam({ name: 'id', description: 'Runbook ID' })
@@ -116,12 +128,5 @@ export class RunbooksController {
   @ApiParam({ name: 'stepNumber', description: 'Step number' })
   async deleteStep(@Param('id') id: string, @Param('stepNumber') stepNumber: number) {
     return this.runbooksService.deleteStep(id, stepNumber);
-  }
-
-  @Put(':id/steps/reorder')
-  @ApiOperation({ summary: 'Reorder runbook steps' })
-  @ApiParam({ name: 'id', description: 'Runbook ID' })
-  async reorderSteps(@Param('id') id: string, @Body() body: { stepIds: string[] }) {
-    return this.runbooksService.reorderSteps(id, body.stepIds);
   }
 }

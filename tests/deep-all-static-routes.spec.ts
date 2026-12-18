@@ -1,4 +1,4 @@
-import { expect, test, type ConsoleMessage } from '@playwright/test';
+import { expect, test, type ConsoleMessage } from './functional';
 
 const ROUTES = [
   '/dashboard',
@@ -110,9 +110,12 @@ for (const route of ROUTES) {
     });
 
     await page.goto(route, { waitUntil: 'domcontentloaded' });
+    const main = page.getByRole('main');
+    await expect(main).toBeVisible();
+    await expect(main.getByText('Loading page…', { exact: true })).toBeHidden();
+    // Allow the mounted route's requests to settle, not just the lazy shell.
     await page.waitForTimeout(500);
 
-    await expect(page.locator('main')).toBeVisible();
     await expect(page.getByText('Something went wrong')).toHaveCount(0);
     await expect(page.getByText(/couldn't load|service didn't respond/i)).toHaveCount(0);
     expect(pageErrors, `Uncaught errors on ${route}`).toEqual([]);

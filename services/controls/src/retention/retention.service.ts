@@ -1,6 +1,6 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { RetentionPolicy } from '@prisma/client';
+import { PolicyVersion, RetentionPolicy } from '@prisma/client';
 import { auditMutation } from '../common/audit-mutation';
 import {
   CreateRetentionPolicyDto,
@@ -13,10 +13,14 @@ import {
   RetentionAction,
   RetentionPolicyStatus,
 } from './dto/retention.dto';
-import { 
-  parsePaginationParams, 
+import {
+  STORAGE_PROVIDER,
+  StorageProvider,
+  parsePaginationParams,
   createPaginatedResponse,
 } from '@gigachad-grc/shared';
+
+type VersionCandidate = Pick<PolicyVersion, 'id' | 'version' | 'createdAt'>;
 
 interface RetentionPolicyRecord {
   id: string;
@@ -39,7 +43,10 @@ interface RetentionPolicyRecord {
 export class RetentionService {
   private readonly logger = new Logger(RetentionService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+  ) {}
 
   async createPolicy(
     organizationId: string,
@@ -187,6 +194,10 @@ export class RetentionService {
     policyId: string,
     dto: RunRetentionPolicyDto,
   ): Promise<RetentionRunResultDto> {
+    // Prisma omits undefined filters, including a missing tenant from a scheduled job.
+    if (!organizationId || !policyId) {
+      throw new NotFoundException('Retention policy not found');
+    }
     const policyRow = await this.prisma.retentionPolicy.findFirst({
       where: { id: policyId, organizationId },
     });
@@ -351,49 +362,60 @@ export class RetentionService {
         }
 
         case RetentionEntityType.POLICY_VERSIONS: {
-          // Handle policy version retention - delete old versions beyond retention period
-          // Keep the most recent version for each policy
-          
-          // Get all policies in this organization
-          const orgPolicies = await this.prisma.policy.findMany({
-            where: { organizationId },
-            select: { id: true },
+          if (policyRow.periodUnit !== 'days' || policy.retentionDays < 1) {
+            throw new Error('Policy version retention requires a positive period in days');
+          }
+          const oldVersions = await this.prisma.policyVersion.findMany({
+            where: { policy: { organizationId }, createdAt: { lt: cutoffDate } },
+            select: {
+              id: true,
+              version: true,
+              storagePath: true,
+              createdAt: true,
+              policy: {
+                select: {
+                  version: true,
+                  storagePath: true,
+                  versions: {
+                    orderBy: { createdAt: 'desc' },
+                    take: 1,
+                    select: { createdAt: true },
+                  },
+                },
+              },
+            },
           });
+          const byPath = new Map<string, VersionCandidate[]>();
+          for (const row of oldVersions) {
+            // The current policy can point at an older version. Keep it and all latest ties.
+            const latest = row.policy.versions[0];
+            if (
+              !latest ||
+              row.createdAt >= latest.createdAt ||
+              row.version === row.policy.version ||
+              row.storagePath === row.policy.storagePath
+            ) {
+              continue;
+            }
+            const group = byPath.get(row.storagePath) ?? [];
+            group.push(row);
+            byPath.set(row.storagePath, group);
+            recordsFound++;
+          }
+          if (dryRun || policy.action !== RetentionAction.DELETE) break;
 
-          // Build list of version IDs that should be protected (most recent per policy)
-          const protectedVersions = new Set<string>();
-          for (const p of orgPolicies) {
-            // Find the most recent version for this policy
-            const latestVersion = await this.prisma.policyVersion.findFirst({
-              where: { policyId: p.id },
-              orderBy: { createdAt: 'desc' },
-              select: { id: true },
-            });
-            if (latestVersion) {
-              protectedVersions.add(latestVersion.id);
+          let failedPaths = 0;
+          for (const [path, versions] of byPath) {
+            try {
+              recordsProcessed += await this.pruneVersionPath(organizationId, cutoffDate, path, versions);
+            } catch {
+              // Don't persist raw provider errors (which can include signed URLs) in the run.
+              failedPaths++;
+              this.logger.warn(`Policy version cleanup failed for version ${versions[0].id}`);
             }
           }
-
-          // Count old versions that are not the latest
-          const allOldVersions = await this.prisma.policyVersion.findMany({
-            where: {
-              policy: { organizationId },
-              createdAt: { lt: cutoffDate },
-            },
-            select: { id: true },
-          });
-          
-          const versionsToDelete = allOldVersions.filter(v => !protectedVersions.has(v.id));
-          recordsFound = versionsToDelete.length;
-
-          if (!dryRun && policy.action === RetentionAction.DELETE && versionsToDelete.length > 0) {
-            // Delete old policy versions (not the most recent)
-            const result = await this.prisma.policyVersion.deleteMany({
-              where: {
-                id: { in: versionsToDelete.map(v => v.id) },
-              },
-            });
-            recordsProcessed = result.count;
+          if (failedPaths) {
+            throw new Error(`Policy version cleanup failed for ${failedPaths} file(s); retry retention`);
           }
           break;
         }
@@ -471,7 +493,7 @@ export class RetentionService {
         data: {
           status: 'failed',
           recordsFound,
-          recordsProcessed: 0,
+          recordsProcessed,
           error: message,
           completedAt: new Date(),
         },
@@ -479,7 +501,7 @@ export class RetentionService {
       if (!dryRun) {
         await this.prisma.retentionPolicy.update({
           where: { id: policyId },
-          data: { lastRunAt: new Date(), lastRunResult: 'failed', recordsAffected: 0 },
+          data: { lastRunAt: new Date(), lastRunResult: 'failed', recordsAffected: recordsProcessed },
         });
       }
       await auditMutation(this.prisma, {
@@ -490,7 +512,7 @@ export class RetentionService {
         entityId: policyId,
         entityName: policy.name,
         description: `Retention policy failed: ${policy.name}`,
-        metadata: { runId: run.id, error: message },
+        metadata: { runId: run.id, recordsFound, recordsProcessed, error: message },
       });
       this.logger.error(`Retention policy ${policyId} failed: ${message}`);
       return {
@@ -499,12 +521,62 @@ export class RetentionService {
         entityType: policy.entityType,
         action: policy.action,
         recordsFound,
-        recordsProcessed: 0,
+        recordsProcessed,
         dryRun,
         executedAt: new Date(),
         error: message,
       };
     }
+  }
+
+  private async pruneVersionPath(
+    organizationId: string,
+    cutoffDate: Date,
+    storagePath: string,
+    versions: VersionCandidate[],
+  ): Promise<number> {
+    // Reject foreign namespaces and paths that storage providers may rewrite.
+    if (
+      !storagePath.startsWith(`policies/${organizationId}/`) ||
+      storagePath.includes('\\') ||
+      storagePath.includes('\0') ||
+      storagePath.includes('../') ||
+      storagePath.split('/').some(part => !part || part === '.' || part === '..')
+    ) {
+      throw new Error('Invalid policy storage path');
+    }
+
+    // Roll back this path's metadata on storage failure. If commit fails after the
+    // blob is gone, all shared providers tolerate deleting a missing object on retry.
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.policyVersion.deleteMany({
+        where: {
+          storagePath,
+          createdAt: { lt: cutoffDate },
+          policy: { organizationId, storagePath: { not: storagePath } },
+          // Recheck the current version and existence of a newer row at mutation time.
+          OR: versions.map(({ id, version, createdAt }) => ({
+            id,
+            version,
+            createdAt,
+            policy: {
+              version: { not: version },
+              versions: { some: { createdAt: { gt: createdAt } } },
+            },
+          })),
+        },
+      });
+      if (!count) return 0;
+
+      // Keys are global. Even soft-deleted policies and other tenants can veto
+      // blob deletion; only the selected tenant's eligible rows were removed.
+      const reference = { where: { storagePath }, select: { id: true } };
+      if ((await tx.policy.findFirst(reference)) || (await tx.policyVersion.findFirst(reference))) {
+        return count;
+      }
+      await this.storage.delete(storagePath);
+      return count;
+    });
   }
 
   private nextDailyRun(from = new Date()): Date {

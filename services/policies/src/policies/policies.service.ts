@@ -11,6 +11,7 @@ import {
   generateId,
   STORAGE_PROVIDER,
   StorageProvider,
+  UserContext,
   sanitizeFilename,
 } from '@gigachad-grc/shared';
 import { PolicyStatus, Prisma } from '@prisma/client';
@@ -490,40 +491,38 @@ export class PoliciesService {
     return updatedPolicy;
   }
 
-  async delete(
-    id: string,
-    organizationId: string,
-    userId?: string,
-    userEmail?: string,
-    userName?: string
-  ) {
+  async delete(id: string, user: Pick<UserContext, 'organizationId' | 'userId' | 'keycloakId'>) {
+    const { organizationId, userId, keycloakId } = user;
+    if (!organizationId || !userId) {
+      throw new NotFoundException('Policy deletion actor not found');
+    }
     const policy = await this.findOne(id, organizationId);
 
-    // Delete from storage
-    await this.storage.delete(policy.storagePath);
-
-    // Delete all versions from storage
-    if (policy.versions) {
-      for (const version of policy.versions) {
-        await this.storage.delete(version.storagePath);
-      }
+    // JWT auth puts the subject in both fields; dev and API-key auth supply a local userId.
+    const identity = keycloakId === userId ? { keycloakId } : { id: userId };
+    const actor = await this.prisma.user.findFirst({
+      where: { ...identity, organizationId, status: 'active' },
+      select: { id: true, email: true, displayName: true },
+    });
+    if (!actor) {
+      throw new NotFoundException('Policy deletion actor not found');
     }
 
-    // Soft delete from database
+    // Soft deletion retains the current file and all version paths for separate retention.
     await this.prisma.policy.update({
-      where: { id },
+      where: { id, organizationId, deletedAt: null },
       data: {
         deletedAt: new Date(),
-        deletedBy: userId || 'system',
+        deletedBy: actor.id,
       },
     });
 
     // Audit log
     await this.auditService.log({
       organizationId,
-      userId,
-      userEmail,
-      userName,
+      userId: actor.id,
+      userEmail: actor.email,
+      userName: actor.displayName,
       action: 'deleted',
       entityType: 'policy',
       entityId: policy.id,

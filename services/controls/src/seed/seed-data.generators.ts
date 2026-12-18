@@ -19,6 +19,14 @@ function randomDate(start: Date, end: Date): Date {
   return new Date(start.getTime() + Math.random() * (end.getTime() - start.getTime()));
 }
 
+export function offsetDays(date: Date, days: number): Date {
+  return new Date(date.getTime() + days * 86_400_000);
+}
+
+export function quarterLabel(date: Date): string {
+  return `Q${Math.floor(date.getUTCMonth() / 3) + 1} ${date.getUTCFullYear()}`;
+}
+
 // Helper to generate UUID-like string
 function _generateId(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -1065,7 +1073,7 @@ const JOB_TITLES: Record<string, string[]> = {
   Legal: ['General Counsel', 'Legal Counsel', 'Contract Manager', 'Paralegal'],
 };
 
-export function generateEmployees(count: number): any[] {
+export function generateEmployees(count: number, now = new Date()): any[] {
   const employees: any[] = [];
   const usedEmails = new Set<string>();
 
@@ -1101,7 +1109,7 @@ export function generateEmployees(count: number): any[] {
       jobTitle,
       employmentStatus: 'active',
       employmentType: Math.random() > 0.1 ? 'full_time' : 'contractor',
-      hireDate: randomDate(new Date('2020-01-01'), new Date('2025-06-01')),
+      hireDate: randomDate(offsetDays(now, -5 * 365), offsetDays(now, -180)),
       location: randomItem([
         'San Francisco, CA',
         'New York, NY',
@@ -1119,7 +1127,7 @@ export function generateEmployees(count: number): any[] {
 // TRAINING COURSES
 // ============================================
 export const DEMO_TRAINING_COURSES = [
-  { name: 'Security Awareness Training 2025', type: 'required', duration: 45 },
+  { name: 'Annual Security Awareness Training', type: 'required', duration: 45 },
   { name: 'Phishing Prevention Basics', type: 'required', duration: 20 },
   { name: 'GDPR Compliance Essentials', type: 'required', duration: 30 },
   { name: 'Password Security Best Practices', type: 'required', duration: 15 },
@@ -1382,15 +1390,39 @@ export const DEMO_RISK_SCENARIOS = [
 ];
 
 // ============================================
+// TRUST CONFIGURATION
+// ============================================
+export const DEMO_TRUST_SETTINGS = {
+  slaSettings: {
+    urgent: { targetHours: 24, warningHours: 12 },
+    high: { targetHours: 48, warningHours: 24 },
+    medium: { targetHours: 120, warningHours: 72 },
+    low: { targetHours: 240, warningHours: 168 },
+  },
+  assignmentSettings: { enableAutoAssignment: true },
+  kbSettings: {
+    requireApprovalForNewEntries: false,
+    autoSuggestFromKB: true,
+    trackUsageMetrics: true,
+  },
+  trustCenterSettings: { enabled: true, allowAnonymousAccess: false, customDomain: null },
+  aiSettings: {
+    enabled: false,
+    autoCategorizationEnabled: false,
+    answerSuggestionsEnabled: false,
+  },
+};
+
+// ============================================
 // AUDITS
 // ============================================
 export const DEMO_AUDITS = [
   {
-    name: 'SOC 2 Type II 2024',
+    name: 'SOC 2 Type II',
     type: 'soc2_type2',
     status: 'completed',
-    startDate: new Date('2024-09-01'),
-    endDate: new Date('2024-11-15'),
+    startDay: -270,
+    endDay: -195,
     auditor: 'Deloitte',
     result: 'unqualified',
   },
@@ -1398,32 +1430,32 @@ export const DEMO_AUDITS = [
     name: 'ISO 27001 Certification',
     type: 'iso27001',
     status: 'in_progress',
-    startDate: new Date('2025-01-15'),
-    endDate: new Date('2025-04-30'),
+    startDay: -60,
+    endDay: 45,
     auditor: 'BSI',
   },
   {
-    name: 'Internal Security Review Q1 2025',
+    name: 'Internal Security Review',
     type: 'internal',
     status: 'in_progress',
-    startDate: new Date('2025-01-01'),
-    endDate: new Date('2025-03-31'),
+    startDay: -30,
+    endDay: 60,
     auditor: 'Internal Audit Team',
   },
   {
-    name: 'Penetration Test 2025',
+    name: 'Penetration Test',
     type: 'pentest',
     status: 'scheduled',
-    startDate: new Date('2025-02-01'),
-    endDate: new Date('2025-02-15'),
+    startDay: 30,
+    endDay: 44,
     auditor: 'NCC Group',
   },
   {
-    name: 'SOC 2 Type II 2025',
+    name: 'SOC 2 Type II',
     type: 'soc2_type2',
     status: 'scheduled',
-    startDate: new Date('2025-09-01'),
-    endDate: new Date('2025-11-15'),
+    startDay: 95,
+    endDay: 170,
     auditor: 'Deloitte',
   },
 ];

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './functional';
 
 test.describe('Framework Library', () => {
   test('loads the real catalog and previews a framework', async ({ page }) => {

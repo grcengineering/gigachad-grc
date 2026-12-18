@@ -19,7 +19,6 @@
     "axios": "^1.20.0",
     "clsx": "^2.1.0",
     "cmdk": "^1.0.4",
-    "exceljs": "^4.4.0",
     "keycloak-js": "^23.0.3",
     "lucide-react": "^0.577.0",
     "mammoth": "^1.12.2",
@@ -27,6 +26,7 @@
     "react-dom": "^18.2.0",
     "react-hot-toast": "^2.6.1",
     "react-router-dom": "^7.18.7",
+    "read-excel-file": "9.3.29",
     "tailwind-merge": "2.6.2"
   },
   "devDependencies": {

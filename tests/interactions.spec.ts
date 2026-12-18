@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, type Page } from './functional';
 
 /** Asserts no error boundary fired and no uncaught page errors. */
 async function expectNoCrashes(page: Page, pageErrors: string[]) {
@@ -178,10 +178,9 @@ test.describe('Command palette', () => {
 
   test('Cmd+K keyboard shortcut opens the palette', async ({ page }) => {
     await page.goto('/dashboard');
-    await page.waitForLoadState('domcontentloaded');
-    // Detect platform — on Mac use Meta, elsewhere Control. Playwright on macOS reports darwin.
-    const isMac = process.platform === 'darwin';
-    await page.keyboard.press(isMac ? 'Meta+k' : 'Control+k');
+    // DOMContentLoaded can fire before React mounts the layout and its shortcut handler.
+    await expect(page.getByRole('button', { name: /open command palette/i })).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+k');
     await expect(page.locator('[cmdk-input]')).toBeFocused({ timeout: 3_000 });
   });
 });

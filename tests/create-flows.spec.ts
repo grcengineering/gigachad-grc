@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './functional';
 import { expectPageHealthy, trackPageErrors } from './_helpers';
 
 /**

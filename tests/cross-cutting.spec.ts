@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './functional';
 import { expectPageHealthy, trackPageErrors } from './_helpers';
 
 test.describe('Command palette deep coverage', () => {

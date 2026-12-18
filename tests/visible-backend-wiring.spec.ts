@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './functional';
 
 test('risk scenarios render backend data instead of static fixtures', async ({ page }) => {
   await page.route('**/api/risk-scenarios**', (route) =>

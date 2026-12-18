@@ -11,6 +11,7 @@ import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType, NotificationSeverity } from '../notifications/dto/notification.dto';
 import { calculateRiskLevel, Likelihood, Impact } from './dto/risk.dto';
+import { createRiskWithNextId } from './risk-id';
 import { RiskWorkflowTasksService } from './risk-workflow-tasks.service';
 import {
   RiskLevel as _PrismaRiskLevel,
@@ -211,14 +212,10 @@ export class RiskWorkflowService {
     reporterId: string,
     _userEmail?: string
   ) {
-    // Generate risk ID
-    const count = await this.prisma.risk.count({ where: { organizationId } });
-    const riskId = `RISK-${String(count + 1).padStart(3, '0')}`;
-
-    const risk = await this.prisma.risk.create({
+    const risk = await createRiskWithNextId(this.prisma, {
+      minDigits: 3,
       data: {
         organizationId,
-        riskId,
         title: dto.title,
         description: dto.description,
         source: dto.source,
@@ -256,11 +253,11 @@ export class RiskWorkflowService {
       entityType: 'risk',
       entityId: risk.id,
       entityName: risk.title,
-      description: `New risk "${riskId}" submitted for review`,
+      description: `New risk "${risk.riskId}" submitted for review`,
     });
 
     // Notify GRC team (you'd typically notify a group here)
-    this.logger.log(`Risk ${riskId} submitted - awaiting GRC validation`);
+    this.logger.log(`Risk ${risk.riskId} submitted - awaiting GRC validation`);
 
     return risk;
   }

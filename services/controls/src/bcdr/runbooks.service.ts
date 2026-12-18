@@ -1,4 +1,12 @@
-import { Injectable, NotFoundException, ConflictException, Logger, Inject } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  ConflictException,
+  Logger,
+  Inject,
+} from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
 import { serializeQueryResult } from './serialize-query-result';
 import { AuditService } from '../audit/audit.service';
@@ -409,21 +417,70 @@ export class RunbooksService {
     return { success: true };
   }
 
-  async reorderSteps(runbookId: string, stepIds: string[]) {
-    // SECURITY: Limit maximum number of steps to prevent loop bound injection
+  async reorderSteps(runbookId: string, organizationId: string, stepIds: string[]) {
     const MAX_STEPS = 1000;
-    const safeStepIds = stepIds.slice(0, MAX_STEPS);
-
-    // codeql[js/loop-bound-injection] suppressed: Array is bounded by MAX_STEPS limit above
-    for (let i = 0; i < safeStepIds.length; i++) {
-      await this.prisma.$executeRaw`
-        UPDATE bcdr.runbook_steps
-        SET step_number = ${i + 1}
-        WHERE id = ${safeStepIds[i]}::uuid AND runbook_id = ${runbookId}::uuid
-      `;
+    if (!isUUID(runbookId)) {
+      throw new BadRequestException('Invalid runbook ID');
+    }
+    if (!Array.isArray(stepIds) || !stepIds.length || stepIds.length > MAX_STEPS) {
+      throw new BadRequestException(`stepIds must contain 1 to ${MAX_STEPS} step IDs`);
+    }
+    const ids = new Set<string>();
+    for (const id of stepIds) {
+      if (!isUUID(id) || ids.has(id.toLowerCase())) {
+        throw new BadRequestException('stepIds must contain unique UUIDs');
+      }
+      ids.add(id.toLowerCase());
     }
 
-    return { success: true };
+    return this.prisma.$transaction(async (tx) => {
+      // Lock the tenant-owned parent first to serialize reorders and block new FK references.
+      const runbooks = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM bcdr.runbooks
+        WHERE id = ${runbookId}::uuid AND organization_id = ${organizationId}
+          AND deleted_at IS NULL
+        FOR UPDATE
+      `;
+      if (!runbooks.length) {
+        throw new NotFoundException(`Runbook ${runbookId} not found`);
+      }
+
+      const steps = await tx.$queryRaw<{ id: string; step_number: number }[]>`
+        SELECT id, step_number FROM bcdr.runbook_steps
+        WHERE runbook_id = ${runbookId}::uuid
+        LIMIT ${ids.size + 1}
+        FOR UPDATE
+      `;
+      if (steps.length !== ids.size || steps.some((step) => !ids.has(step.id))) {
+        throw new BadRequestException(
+          'stepIds must include every step in this runbook exactly once'
+        );
+      }
+
+      // The unique constraint is immediate. Stage in unused slots outside both the
+      // current and final ranges, even if existing step numbers have gaps.
+      const occupied = new Set(steps.map((step) => step.step_number));
+      let next = ids.size + 1;
+      const temporary = steps.map(() => {
+        while (occupied.has(next)) next++;
+        return next++;
+      });
+      const orderedIds = [...ids];
+      const assign = async (numbers: number[]) => {
+        const count = await tx.$executeRaw`
+          UPDATE bcdr.runbook_steps AS s
+          SET step_number = target.num, updated_at = NOW()
+          FROM unnest(${orderedIds}::text[], ${numbers}::integer[]) AS target(id, num)
+          WHERE s.runbook_id = ${runbookId}::uuid AND s.id = target.id::uuid
+        `;
+        if (count !== ids.size) {
+          throw new ConflictException('Runbook steps changed during reorder');
+        }
+      };
+      await assign(temporary);
+      await assign(orderedIds.map((_, i) => i + 1));
+      return { success: true };
+    });
   }
 
   async getStats(organizationId: string) {

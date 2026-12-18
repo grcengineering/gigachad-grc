@@ -51,7 +51,7 @@ export default function Dashboard() {
   });
 
   const { data: policyStats, isLoading: policiesLoading } = useQuery({
-    queryKey: ['policy-stats'],
+    queryKey: ['policies', 'stats'],
     queryFn: () => policiesApi.getStats().then((res) => res.data),
   });
 

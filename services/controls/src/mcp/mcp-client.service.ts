@@ -30,6 +30,8 @@ interface MCPServerState {
   lastError?: string;
   startedAt?: Date;
   restartCount: number;
+  restartTimer?: NodeJS.Timeout;
+  startAttempt?: symbol;
   tools?: MCPToolDefinition[];
 }
 
@@ -58,6 +60,7 @@ interface MCPMessage {
 @Injectable()
 export class MCPClientService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MCPClientService.name);
+  private destroyed = false;
   private servers: Map<string, MCPServerState> = new Map();
   private messageId = 0;
   private pendingRequests: Map<
@@ -123,6 +126,7 @@ export class MCPClientService implements OnModuleInit, OnModuleDestroy {
       setImmediate(async () => {
         const autoStartServers = getAutoStartServers();
         for (const serverConfig of autoStartServers) {
+          if (this.destroyed) return;
           try {
             await this.startServer(serverConfig.id);
           } catch (error) {
@@ -136,6 +140,7 @@ export class MCPClientService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    this.destroyed = true;
     // Stop all servers gracefully
     const stopPromises = Array.from(this.servers.values()).map((state) =>
       this.stopServer(state.config.id, state.organizationId).catch((err) =>
@@ -173,6 +178,9 @@ export class MCPClientService implements OnModuleInit, OnModuleDestroy {
    * Start an MCP server
    */
   async startServer(serverId: string, organizationId?: string): Promise<void> {
+    if (this.destroyed) {
+      throw new Error('MCP client is shutting down');
+    }
     const state = this.getOrCreateState(serverId, organizationId);
     if (!state) {
       throw new Error(`Unknown MCP server: ${serverId}`);
@@ -183,6 +191,9 @@ export class MCPClientService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    this.cancelRestart(state);
+    const attempt = Symbol(serverId);
+    state.startAttempt = attempt;
     state.status = 'starting';
     state.lastError = undefined;
     const config = state.config;
@@ -203,6 +214,7 @@ export class MCPClientService implements OnModuleInit, OnModuleDestroy {
       const storedCredentials = organizationId
         ? await this.credentialsService.getCredentials(organizationId, serverId)
         : null;
+      if (state.startAttempt !== attempt) return;
       const env = {
         ...process.env,
         ...config.env,
@@ -253,6 +265,7 @@ export class MCPClientService implements OnModuleInit, OnModuleDestroy {
 
       // Handle process exit
       child.on('exit', (code, signal) => {
+        if (state.process !== child) return;
         this.logger.log(`MCP server ${serverId} exited with code ${code}, signal ${signal}`);
         const wasStopping = state.status === 'stopping';
         state.process = null;
@@ -265,21 +278,13 @@ export class MCPClientService implements OnModuleInit, OnModuleDestroy {
           new Error(state.lastError || `MCP server ${serverId} stopped`)
         );
 
-        // Attempt restart if configured
-        if (
-          !wasStopping &&
-          state.restartCount < (config.maxRetries || 0) &&
-          state.status === 'error'
-        ) {
-          state.restartCount++;
-          this.logger.log(
-            `Attempting restart ${state.restartCount}/${config.maxRetries} for ${serverId}`
-          );
-          setTimeout(() => this.startServer(serverId, organizationId), 5000);
+        if (state.status === 'error' && state.startAttempt === attempt) {
+          this.scheduleRestart(state);
         }
       });
 
       child.on('error', (error) => {
+        if (state.process !== child) return;
         this.logger.error(`MCP server ${serverId} error: ${error.message}`);
         state.process = null;
         state.status = 'error';
@@ -290,19 +295,47 @@ export class MCPClientService implements OnModuleInit, OnModuleDestroy {
       // Wait for server to be ready (send initialize request)
       await Promise.race([this.waitForReady(stateKey, config.timeout || 10000), startupFailure]);
 
+      if (state.startAttempt !== attempt || state.process !== child) return;
       state.status = 'running';
       state.startedAt = new Date();
       state.restartCount = 0;
       this.logger.log(`MCP server ${serverId} started successfully`);
     } catch (error) {
+      if (state.startAttempt !== attempt) throw error;
       if (state.process && !state.process.killed) {
         state.process.kill('SIGTERM');
       }
       state.status = 'error';
       state.lastError = error instanceof Error ? error.message : String(error);
-      this.rejectServerRequests(this.serverKey(serverId, organizationId), new Error(state.lastError));
+      this.rejectServerRequests(
+        this.serverKey(serverId, organizationId),
+        new Error(state.lastError)
+      );
       throw error;
     }
+  }
+
+  private scheduleRestart(state: MCPServerState): void {
+    const { id, maxRetries = 0 } = state.config;
+    if (this.destroyed || state.restartTimer || state.restartCount >= maxRetries) return;
+
+    state.restartCount++;
+    this.logger.log(`Scheduling restart ${state.restartCount}/${maxRetries} for ${id}`);
+    state.restartTimer = setTimeout(() => {
+      state.restartTimer = undefined;
+      if (this.destroyed || state.status !== 'error') return;
+
+      // Only the child's exit schedules another attempt, never the rejected start.
+      void this.startServer(id, state.organizationId).catch((error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.warn(`Failed to restart MCP server ${id}: ${message}`);
+      });
+    }, 5000);
+  }
+
+  private cancelRestart(state: MCPServerState): void {
+    clearTimeout(state.restartTimer);
+    state.restartTimer = undefined;
   }
 
   /**
@@ -310,7 +343,14 @@ export class MCPClientService implements OnModuleInit, OnModuleDestroy {
    */
   async stopServer(serverId: string, organizationId?: string): Promise<void> {
     const state = this.servers.get(this.serverKey(serverId, organizationId));
-    if (!state || !state.process) {
+    if (!state) return;
+
+    // A retry may be queued or awaiting credentials without a live child.
+    this.cancelRestart(state);
+    state.startAttempt = undefined;
+    state.restartCount = 0;
+    if (!state.process) {
+      state.status = 'stopped';
       return;
     }
 
@@ -322,15 +362,13 @@ export class MCPClientService implements OnModuleInit, OnModuleDestroy {
 
       // Set timeout for forceful kill
       const killTimeout = setTimeout(() => {
-        if (state.process) {
-          state.process.kill('SIGKILL');
+        if (state.process === child) {
+          child.kill('SIGKILL');
         }
       }, 5000);
 
       child.once('exit', () => {
         clearTimeout(killTimeout);
-        state.process = null;
-        state.status = 'stopped';
         resolve();
       });
 

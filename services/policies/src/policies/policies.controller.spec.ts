@@ -14,20 +14,15 @@ import {
 describe('policyFileFilter', () => {
   function runFilter(mimetype: string) {
     return new Promise<{ err: Error | null; accepted: boolean }>((resolve) => {
-      policyFileFilter({} as unknown, { mimetype }, (err, accepted) =>
-        resolve({ err, accepted }),
-      );
+      policyFileFilter({} as unknown, { mimetype }, (err, accepted) => resolve({ err, accepted }));
     });
   }
 
-  it.each(POLICY_MIME_ALLOWLIST)(
-    'accepts allowed MIME type: %s',
-    async (mime) => {
-      const { err, accepted } = await runFilter(mime);
-      expect(err).toBeNull();
-      expect(accepted).toBe(true);
-    },
-  );
+  it.each(POLICY_MIME_ALLOWLIST)('accepts allowed MIME type: %s', async (mime) => {
+    const { err, accepted } = await runFilter(mime);
+    expect(err).toBeNull();
+    expect(accepted).toBe(true);
+  });
 
   it.each([
     'application/x-msdownload',
@@ -44,6 +39,24 @@ describe('policyFileFilter', () => {
 
   it('exposes a 25 MB max byte ceiling', () => {
     expect(POLICY_MAX_BYTES).toBe(25 * 1024 * 1024);
+  });
+});
+
+describe('PoliciesController delete', () => {
+  it('forwards the authenticated actor and organization for local resolution', async () => {
+    const policiesService = { delete: jest.fn().mockResolvedValue({ success: true }) };
+    const controller = new PoliciesController(policiesService as never);
+    const user = {
+      organizationId: 'org-1',
+      userId: 'subject-1',
+      keycloakId: 'subject-1',
+      role: 'admin',
+      permissions: [],
+      email: 'admin@example.test',
+    };
+
+    await expect(controller.delete('policy-1', user)).resolves.toEqual({ success: true });
+    expect(policiesService.delete).toHaveBeenCalledWith('policy-1', user);
   });
 });
 

@@ -2,7 +2,7 @@
  * Settings + Account dev stubs for surfaces without local service coverage.
  */
 
-import { type StubHandler, stubId, stubToken, now } from './_helpers';
+import { type StubHandler, stubId, stubToken, now } from './_helpers.ts';
 
 // ============================================================
 // /api/me

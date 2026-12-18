@@ -2,7 +2,7 @@
  * BC/DR dev stubs. See `_helpers.ts` for the middleware factory.
  */
 
-import { type StubHandler, EMPTY_PAGED, stubId, now } from './_helpers';
+import { type StubHandler, EMPTY_PAGED, stubId, now } from './_helpers.ts';
 
 export const bcdrHandlers: StubHandler[] = [
   // Dashboard

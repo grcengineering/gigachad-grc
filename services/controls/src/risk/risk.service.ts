@@ -19,6 +19,7 @@ import {
   EventChannels,
 } from '@gigachad-grc/shared';
 import { RiskWorkflowTasksService } from './risk-workflow-tasks.service';
+import { createRiskWithNextId } from './risk-id';
 import { RiskLevel as PrismaRiskLevel } from '@prisma/client';
 import {
   CreateRiskDto,
@@ -526,14 +527,10 @@ export class RiskService {
   ): Promise<RiskResponseDto> {
     await this.requireWorkspaceAccess(dto.workspaceId, organizationId, userId);
 
-    // Generate risk ID
-    const count = await this.prisma.risk.count({ where: { organizationId, deletedAt: null } });
-    const riskId = `RISK-${String(count + 1).padStart(4, '0')}`;
-
-    const risk = await this.prisma.risk.create({
+    const risk = await createRiskWithNextId(this.prisma, {
+      minDigits: 4,
       data: {
         organizationId,
-        riskId,
         title: dto.title,
         description: dto.description,
         category: 'security', // Default category - will be refined during assessment

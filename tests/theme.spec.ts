@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './functional';
 
 test.describe('theme preferences', () => {
   test('applies and persists dark mode from Settings', async ({ page }) => {

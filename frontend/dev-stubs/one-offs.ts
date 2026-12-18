@@ -2,7 +2,7 @@
  * One-off page stubs for surfaces that do not yet have a local service.
  */
 
-import { type StubHandler, stubId, now } from './_helpers';
+import { type StubHandler, stubId, now } from './_helpers.ts';
 
 // ============================================================
 // /api/answer-templates

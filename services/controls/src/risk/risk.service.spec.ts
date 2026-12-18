@@ -2,6 +2,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { RiskService } from './risk.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { RiskWorkflowService } from './risk-workflow.service';
 import { RiskWorkflowTasksService } from './risk-workflow-tasks.service';
 import {
   RiskFilterDto,
@@ -17,8 +19,10 @@ import { CacheService } from '@gigachad-grc/shared';
 
 describe('RiskService', () => {
   let service: RiskService;
+  let workflow: RiskWorkflowService;
 
   const mockPrismaService = {
+    $transaction: jest.fn(),
     risk: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
@@ -92,6 +96,8 @@ describe('RiskService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         RiskService,
+        RiskWorkflowService,
+        { provide: NotificationsService, useValue: {} },
         {
           provide: PrismaService,
           useValue: mockPrismaService,
@@ -112,6 +118,7 @@ describe('RiskService', () => {
     }).compile();
 
     service = module.get<RiskService>(RiskService);
+    workflow = module.get<RiskWorkflowService>(RiskWorkflowService);
 
     // Reset mocks
     jest.clearAllMocks();
@@ -212,34 +219,84 @@ describe('RiskService', () => {
   });
 
   describe('create', () => {
-    it('should create a new risk', async () => {
-      const createDto: CreateRiskDto = {
-        title: 'New Risk',
-        description: 'Test risk description',
-        source: RiskSource.EMPLOYEE_REPORTING,
-        initialSeverity: InitialSeverity.MEDIUM,
+    const createDto = {
+      title: 'New Risk',
+      description: 'Test risk description',
+      source: RiskSource.EMPLOYEE_REPORTING,
+      initialSeverity: InitialSeverity.MEDIUM,
+    } satisfies CreateRiskDto;
+
+    function mockAllocation(next: string, lock = Promise.resolve()) {
+      const tx = {
+        $queryRaw: jest.fn().mockReturnValueOnce(lock).mockResolvedValueOnce([{ next }]),
+        risk: { create: jest.fn(async ({ data }) => ({ id: 'new-id', ...data })) },
       };
+      mockPrismaService.$transaction.mockImplementationOnce((run) => run(tx));
+      return tx;
+    }
 
-      const mockCreatedRisk = {
-        id: 'new-id',
-        riskId: 'RISK-0001',
-        title: createDto.title,
-        description: createDto.description,
-        organizationId: 'org-1',
-        createdAt: new Date(),
-        assessment: null,
-        treatment: null,
-        _count: { assets: 0, controls: 0, scenarios: 0 },
-      };
-
-      mockPrismaService.risk.count.mockResolvedValue(0);
-      mockPrismaService.risk.create.mockResolvedValue(mockCreatedRisk);
-      mockPrismaService.riskHistory.create.mockResolvedValue({});
-
+    it.each([
+      ['1', 'RISK-0001'],
+      ['10000', 'RISK-10000'],
+      ['9007199254740993', 'RISK-9007199254740993'],
+    ])('formats the next number %s without truncation or rounding', async (next, expected) => {
+      const tx = mockAllocation(next);
       const result = await service.create('org-1', createDto, 'user-1');
 
-      expect(result).toBeDefined();
-      expect(mockPrismaService.risk.create).toHaveBeenCalled();
+      expect(result.riskId).toBe(expected);
+      expect(tx.risk.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ organizationId: 'org-1', riskId: expected }),
+        })
+      );
+    });
+
+    it('queries the numeric maximum including soft-deleted RISK-0027 across all padding widths', async () => {
+      const tx = mockAllocation('28');
+      const result = await service.create('org-1', createDto, 'user-1');
+
+      expect(result.riskId).toBe('RISK-0028');
+      const [[lock, lockOrg], [read, readOrg]] = tx.$queryRaw.mock.calls;
+      expect(lock.join('?')).toContain('FROM organizations WHERE id = ? FOR NO KEY UPDATE');
+      expect(lockOrg).toBe('org-1');
+      const sql = read.join('?');
+      expect(sql).toContain('FROM risks');
+      expect(sql).toContain('organization_id = ?');
+      expect(readOrg).toBe('org-1');
+      expect(sql).not.toContain('deleted_at');
+      expect(sql).toContain("risk_id ~* '^RISK-[0-9]+$'");
+      expect(sql).toContain('MAX(substring(risk_id FROM 6)::numeric)');
+      expect(mockPrismaService.risk.count).not.toHaveBeenCalled();
+    });
+
+    it('waits for the organization lock before intake reads the next number after a concurrent create', async () => {
+      let release: () => void;
+      const waiting = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const intakeTx = mockAllocation('29', waiting);
+      const createTx = mockAllocation('28');
+      const intake = workflow.submitRiskIntake('org-1', createDto, 'user-2');
+      const created = await service.create('org-1', createDto, 'user-1');
+
+      expect(created.riskId).toBe('RISK-0028');
+      expect(intakeTx.$queryRaw.mock.calls).toEqual([createTx.$queryRaw.mock.calls[0]]);
+      expect(intakeTx.risk.create).not.toHaveBeenCalled();
+      release();
+      await expect(intake).resolves.toMatchObject({ riskId: 'RISK-029' });
+      expect(intakeTx.$queryRaw.mock.calls[1]).toEqual(createTx.$queryRaw.mock.calls[1]);
+      expect(mockPrismaService.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: 'ReadCommitted',
+      });
+    });
+
+    it('does not record submission side effects if the insert fails', async () => {
+      const tx = mockAllocation('28');
+      tx.risk.create.mockRejectedValueOnce(new Error('insert failed'));
+      await expect(service.create('org-1', createDto, 'user-1')).rejects.toThrow('insert failed');
+      expect(mockPrismaService.riskHistory.create).not.toHaveBeenCalled();
+      expect(mockAuditService.log).not.toHaveBeenCalled();
+      expect(mockCacheService.del).not.toHaveBeenCalled();
     });
   });
 
@@ -344,6 +401,7 @@ describe('RiskService', () => {
           'user-a'
         )
       ).rejects.toThrow();
+      expect(mockPrismaService.$transaction).not.toHaveBeenCalled();
       expect(mockPrismaService.risk.create).not.toHaveBeenCalled();
     });
   });

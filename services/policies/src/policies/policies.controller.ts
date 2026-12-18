@@ -50,7 +50,7 @@ export const POLICY_MAX_BYTES = 25 * 1024 * 1024;
 export function policyFileFilter(
   _req: unknown,
   file: { mimetype: string },
-  cb: (err: Error | null, acceptFile: boolean) => void,
+  cb: (err: Error | null, acceptFile: boolean) => void
 ): void {
   if (POLICY_MIME_ALLOWLIST.includes(file.mimetype)) {
     cb(null, true);
@@ -237,7 +237,7 @@ export class PoliciesController {
   @ApiOperation({ summary: 'Delete a policy' })
   @ApiParam({ name: 'id', description: 'Policy ID' })
   async delete(@Param('id') id: string, @CurrentUser() user: UserContext) {
-    return this.policiesService.delete(id, user.organizationId);
+    return this.policiesService.delete(id, user);
   }
 
   @Post(':id/link')

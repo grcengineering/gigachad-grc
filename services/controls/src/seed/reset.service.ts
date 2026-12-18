@@ -1,6 +1,9 @@
- 
-import { Injectable, Logger, ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { STORAGE_PROVIDER, StorageProvider } from '@gigachad-grc/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { DemoManifest, Fixture, getManifest } from './demo-manifest';
+import { DEMO_TRUST_SETTINGS } from './seed-data.generators';
 
 export interface ResetResult {
   success: boolean;
@@ -31,366 +34,427 @@ const CONFIRMATION_PHRASE = 'DELETE ALL DATA';
 export class ResetDataService {
   private readonly logger = new Logger(ResetDataService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider
+  ) {}
 
-  /**
-   * Reset all organization data
-   * Requires explicit confirmation to prevent accidental data loss
-   */
   async resetOrganizationData(
     organizationId: string,
     userId: string,
-    confirmationPhrase: string,
+    confirmationPhrase: string
   ): Promise<ResetResult> {
-    // Validate confirmation phrase
     if (confirmationPhrase !== CONFIRMATION_PHRASE) {
       throw new ForbiddenException(
-        `Invalid confirmation. Please type exactly: "${CONFIRMATION_PHRASE}"`,
+        `Invalid confirmation. Please type exactly: "${CONFIRMATION_PHRASE}"`
       );
     }
 
-    this.logger.warn(`Starting data reset for organization ${organizationId} by user ${userId}`);
-
-    const result: ResetResult = {
-      success: false,
-      recordsDeleted: {
-        controls: 0,
-        controlImplementations: 0,
-        evidence: 0,
-        policies: 0,
-        risks: 0,
-        riskScenarios: 0,
-        vendors: 0,
-        vendorAssessments: 0,
-        employees: 0,
-        employeeCompliance: 0,
-        assets: 0,
-        integrations: 0,
-        audits: 0,
-        frameworks: 0,
-        other: 0,
-      },
-      totalRecords: 0,
-      preservedRecords: [
-        'Organization record',
-        'Users',
-        'Permission groups',
-        'Notification configuration',
-        'API keys',
-      ],
-    };
-
-    try {
-      // Create audit log entry BEFORE deletion
-      await this.createAuditLogEntry(organizationId, userId, 'data_reset_initiated', {
-        confirmationProvided: true,
-      });
-
-      // Delete in correct order to respect foreign key constraints
-      // Start with the most dependent tables first
-
-      // 1. Employee compliance data
-      const employeeIds = await this.prisma.correlatedEmployee.findMany({
-        where: { organizationId },
-        select: { id: true },
-      });
-      const employeeIdList = employeeIds.map((e) => e.id);
-
-      if (employeeIdList.length > 0) {
-        // Delete employee-related records
-        const trainingDeleted = await this.prisma.employeeTrainingRecord.deleteMany({
-          where: { correlatedEmployeeId: { in: employeeIdList } },
+    const { result, files } = await this.prisma.$transaction(
+      async (tx) => {
+        const org = await tx.organization.findUnique({
+          where: { id: organizationId },
+          select: { settings: true },
         });
-        result.recordsDeleted.employeeCompliance += trainingDeleted.count;
-
-        const bgChecksDeleted = await this.prisma.employeeBackgroundCheck.deleteMany({
-          where: { correlatedEmployeeId: { in: employeeIdList } },
-        });
-        result.recordsDeleted.employeeCompliance += bgChecksDeleted.count;
-
-        const assetAssignmentsDeleted = await this.prisma.employeeAssetAssignment.deleteMany({
-          where: { correlatedEmployeeId: { in: employeeIdList } },
-        });
-        result.recordsDeleted.employeeCompliance += assetAssignmentsDeleted.count;
-
-        const accessRecordsDeleted = await this.prisma.employeeAccessRecord.deleteMany({
-          where: { correlatedEmployeeId: { in: employeeIdList } },
-        });
-        result.recordsDeleted.employeeCompliance += accessRecordsDeleted.count;
-
-        const securityScoresDeleted = await this.prisma.employeeSecurityScore.deleteMany({
-          where: { correlatedEmployeeId: { in: employeeIdList } },
-        });
-        result.recordsDeleted.employeeCompliance += securityScoresDeleted.count;
-
-        const attestationsDeleted = await this.prisma.employeeAttestation.deleteMany({
-          where: { correlatedEmployeeId: { in: employeeIdList } },
-        });
-        result.recordsDeleted.employeeCompliance += attestationsDeleted.count;
-      }
-
-      // 2. Delete employees
-      const employeesDeleted = await this.prisma.correlatedEmployee.deleteMany({
-        where: { organizationId },
-      });
-      result.recordsDeleted.employees = employeesDeleted.count;
-
-      // 3. Delete audits and related data
-      const auditIds = await this.prisma.audit.findMany({
-        where: { organizationId },
-        select: { id: true },
-      });
-      const auditIdList = auditIds.map((a) => a.id);
-
-      if (auditIdList.length > 0) {
-        // Delete audit-related records (findings, requests, team members, etc.)
-        await this.prisma.auditTestResult.deleteMany({
-          where: { auditId: { in: auditIdList } },
-        });
-        await this.prisma.auditRequest.deleteMany({
-          where: { auditId: { in: auditIdList } },
-        });
-        await this.prisma.auditFinding.deleteMany({
-          where: { auditId: { in: auditIdList } },
-        });
-        await this.prisma.auditTeamMember.deleteMany({
-          where: { auditId: { in: auditIdList } },
-        });
-      }
-
-      const auditsDeleted = await this.prisma.audit.deleteMany({
-        where: { organizationId },
-      });
-      result.recordsDeleted.audits = auditsDeleted.count;
-
-      // 4. Delete vendor assessments and vendors
-      const vendorIds = await this.prisma.vendor.findMany({
-        where: { organizationId },
-        select: { id: true },
-      });
-      const vendorIdList = vendorIds.map((v) => v.id);
-
-      if (vendorIdList.length > 0) {
-        // Delete vendor-related records
-        await this.prisma.vendorAssessment.deleteMany({
-          where: { vendorId: { in: vendorIdList } },
-        });
-        await this.prisma.vendorAccessReview.deleteMany({
-          where: { vendorId: { in: vendorIdList } },
-        });
-        await this.prisma.vendorContact.deleteMany({
-          where: { vendorId: { in: vendorIdList } },
-        });
-        await this.prisma.vendorDocument.deleteMany({
-          where: { vendorId: { in: vendorIdList } },
-        });
-      }
-
-      const vendorsDeleted = await this.prisma.vendor.deleteMany({
-        where: { organizationId },
-      });
-      result.recordsDeleted.vendors = vendorsDeleted.count;
-
-      // 5. Delete risk scenarios (templates)
-      const riskScenariosDeleted = await this.prisma.riskScenarioTemplate.deleteMany({
-        where: { organizationId },
-      });
-      result.recordsDeleted.riskScenarios = riskScenariosDeleted.count;
-
-      // 6. Delete risks and related data
-      const riskIds = await this.prisma.risk.findMany({
-        where: { organizationId },
-        select: { id: true },
-      });
-      const riskIdList = riskIds.map((r) => r.id);
-
-      if (riskIdList.length > 0) {
-        await this.prisma.riskAsset.deleteMany({
-          where: { riskId: { in: riskIdList } },
-        });
-        await this.prisma.riskAssessment.deleteMany({
-          where: { riskId: { in: riskIdList } },
-        });
-        await this.prisma.riskTreatment.deleteMany({
-          where: { riskId: { in: riskIdList } },
-        });
-        await this.prisma.riskHistory.deleteMany({
-          where: { riskId: { in: riskIdList } },
-        });
-        // Delete risk scenarios that are linked to risks
-        await this.prisma.riskScenario.deleteMany({
-          where: { riskId: { in: riskIdList } },
-        });
-      }
-
-      const risksDeleted = await this.prisma.risk.deleteMany({
-        where: { organizationId },
-      });
-      result.recordsDeleted.risks = risksDeleted.count;
-
-      // 6. Delete assets
-      const assetsDeleted = await this.prisma.asset.deleteMany({
-        where: { organizationId },
-      });
-      result.recordsDeleted.assets = assetsDeleted.count;
-
-      // 7. Delete policies and related data
-      const policyIds = await this.prisma.policy.findMany({
-        where: { organizationId },
-        select: { id: true },
-      });
-      const policyIdList = policyIds.map((p) => p.id);
-
-      if (policyIdList.length > 0) {
-        await this.prisma.policyVersion.deleteMany({
-          where: { policyId: { in: policyIdList } },
-        });
-        await this.prisma.policyApproval.deleteMany({
-          where: { policyId: { in: policyIdList } },
-        });
-        await this.prisma.policyReview.deleteMany({
-          where: { policyId: { in: policyIdList } },
-        });
-        await this.prisma.policyControlLink.deleteMany({
-          where: { policyId: { in: policyIdList } },
-        });
-        await this.prisma.policyStatusHistory.deleteMany({
-          where: { policyId: { in: policyIdList } },
-        });
-      }
-
-      const policiesDeleted = await this.prisma.policy.deleteMany({
-        where: { organizationId },
-      });
-      result.recordsDeleted.policies = policiesDeleted.count;
-
-      // 8. Delete evidence
-      const evidenceDeleted = await this.prisma.evidence.deleteMany({
-        where: { organizationId },
-      });
-      result.recordsDeleted.evidence = evidenceDeleted.count;
-
-      // 9. Delete controls and implementations
-      const controlIds = await this.prisma.control.findMany({
-        where: { organizationId },
-        select: { id: true },
-      });
-      const controlIdList = controlIds.map((c) => c.id);
-
-      if (controlIdList.length > 0) {
-        // Delete control-related records
-        await this.prisma.controlMapping.deleteMany({
-          where: { controlId: { in: controlIdList } },
-        });
-        await this.prisma.controlEvidenceCollector.deleteMany({
-          where: { controlId: { in: controlIdList } },
-        });
-
-        const implIds = await this.prisma.controlImplementation.findMany({
-          where: { controlId: { in: controlIdList } },
-          select: { id: true },
-        });
-        const implIdList = implIds.map((i) => i.id);
-
-        if (implIdList.length > 0) {
-          await this.prisma.controlTest.deleteMany({
-            where: { implementationId: { in: implIdList } },
-          });
-        }
-
-        const implDeleted = await this.prisma.controlImplementation.deleteMany({
-          where: { controlId: { in: controlIdList } },
-        });
-        result.recordsDeleted.controlImplementations = implDeleted.count;
-      }
-
-      const controlsDeleted = await this.prisma.control.deleteMany({
-        where: { organizationId },
-      });
-      result.recordsDeleted.controls = controlsDeleted.count;
-
-      // 10. Delete integrations (except keep active ones? No, delete all)
-      const integrationIds = await this.prisma.integration.findMany({
-        where: { organizationId },
-        select: { id: true },
-      });
-      const integrationIdList = integrationIds.map((i) => i.id);
-
-      if (integrationIdList.length > 0) {
-        await this.prisma.syncJob.deleteMany({
-          where: { integrationId: { in: integrationIdList } },
-        });
-        await this.prisma.complianceCheck.deleteMany({
-          where: { integrationId: { in: integrationIdList } },
-        });
-        await this.prisma.customIntegrationConfig.deleteMany({
-          where: { integrationId: { in: integrationIdList } },
-        });
-      }
-
-      const integrationsDeleted = await this.prisma.integration.deleteMany({
-        where: { organizationId },
-      });
-      result.recordsDeleted.integrations = integrationsDeleted.count;
-
-      // 11. Delete frameworks and related data
-      await this.prisma.readinessAssessment.deleteMany({
-        where: { organizationId },
-      });
-      
-      // Delete frameworks for this organization
-      const frameworksDeleted = await this.prisma.framework.deleteMany({
-        where: { organizationId },
-      });
-      result.recordsDeleted.frameworks = frameworksDeleted.count;
-
-      // 12. Delete other miscellaneous data
-      await this.prisma.alert.deleteMany({
-        where: { organizationId },
-      });
-      
-      await this.prisma.task.deleteMany({
-        where: { organizationId },
-      });
-
-      await this.prisma.comment.deleteMany({
-        where: { organizationId },
-      });
-
-      // 13. Clear demo data flag
-      await this.prisma.organization.update({
-        where: { id: organizationId },
-        data: {
-          settings: {
-            demoDataLoaded: false,
-            demoDataLoadedAt: null,
-            demoDataLoadedBy: null,
-            lastResetAt: new Date().toISOString(),
-            lastResetBy: userId,
+        const settings = org?.settings as Prisma.JsonObject;
+        const manifest = await getManifest(tx, organizationId, settings);
+        const audit = {
+          organizationId,
+          userId,
+          entityType: 'organization',
+          entityId: organizationId,
+          ipAddress: '127.0.0.1',
+          userAgent: 'System',
+        };
+        await tx.auditLog.create({
+          data: {
+            ...audit,
+            action: 'data_reset_initiated',
+            description: 'Demo data reset initiated',
+            changes: { confirmationProvided: true, importId: settings.demoDataImportId },
           },
-        },
-      });
+        });
 
-      // Calculate total
-      result.totalRecords = Object.values(result.recordsDeleted).reduce((a, b) => a + b, 0);
-      result.success = true;
+        const recordsDeleted = await this.deleteFixtures(tx, organizationId, manifest);
+        const result: ResetResult = {
+          success: true,
+          recordsDeleted,
+          totalRecords: Object.values(recordsDeleted).reduce((a, b) => a + b, 0),
+          preservedRecords: [
+            'Organization record',
+            'Users',
+            'Permission groups',
+            'Notification configuration',
+            'API keys',
+            'Non-demo records and settings',
+          ],
+        };
+        const { demoDataImportId: _importId, ...preserved } = settings;
+        await tx.organization.update({
+          where: { id: organizationId },
+          data: {
+            settings: {
+              ...preserved,
+              demoDataLoaded: false,
+              demoDataLoadedAt: null,
+              demoDataLoadedBy: null,
+              lastResetAt: new Date().toISOString(),
+              lastResetBy: userId,
+            },
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            ...audit,
+            action: 'data_reset_completed',
+            description: 'Demo data reset completed',
+            changes: { ...result },
+          },
+        });
+        return { result, files: manifest.files };
+      },
+      { isolationLevel: 'Serializable', maxWait: 10_000, timeout: 120_000 }
+    );
 
-      this.logger.log(`Data reset completed. Total records deleted: ${result.totalRecords}`);
-
-      // Create audit log entry AFTER deletion
-      await this.createAuditLogEntry(organizationId, userId, 'data_reset_completed', JSON.parse(JSON.stringify(result)));
-
-      return result;
-    } catch (error) {
-      this.logger.error(`Failed to reset data: ${error}`);
-      throw error;
+    // A rollback must leave all referenced objects intact. Only delete original
+    // import keys, never an editable storagePath from a current document.
+    for (const path of files) {
+      try {
+        await this.storage.delete(path);
+      } catch (error) {
+        this.logger.warn(`Failed to remove demo file ${path}: ${error}`);
+      }
     }
+    return result;
   }
 
-  /**
-   * Get data summary for an organization (for confirmation dialog)
-   */
+  private async deleteFixtures(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    { ids, trust }: DemoManifest
+  ): Promise<ResetResult['recordsDeleted']> {
+    const owned = (key: Fixture) => ({ organizationId, id: { in: ids[key] } });
+    // Delete imported children first. Do not let an FK cascade erase unrelated
+    // data attached since import. A mismatch rolls back the entire reset.
+    const remove = async (key: Fixture, query: Promise<{ count: number }>) => {
+      const { count } = await query;
+      if (count !== ids[key].length) {
+        throw new ConflictException(`Demo ${key} are missing or in use; reset refused.`);
+      }
+      return count;
+    };
+    const none = { none: {} };
+    let other = await this.deleteBcdr(tx, organizationId, ids);
+    if (trust) {
+      // Preserve edited or replaced configurations, even if we created the original.
+      other += (
+        await tx.trustConfiguration.deleteMany({
+          where: {
+            organizationId,
+            id: trust.id,
+            updatedAt: new Date(trust.updatedAt),
+            updatedBy: null,
+            slaSettings: { equals: DEMO_TRUST_SETTINGS.slaSettings },
+            assignmentSettings: { equals: DEMO_TRUST_SETTINGS.assignmentSettings },
+            kbSettings: { equals: DEMO_TRUST_SETTINGS.kbSettings },
+            trustCenterSettings: { equals: DEMO_TRUST_SETTINGS.trustCenterSettings },
+            aiSettings: { equals: DEMO_TRUST_SETTINGS.aiSettings },
+          },
+        })
+      ).count;
+    }
+    other += await remove(
+      'activity',
+      tx.auditLog.deleteMany({
+        where: { ...owned('activity'), userAgent: 'GigaChad GRC Demo' },
+      })
+    );
+    other += await remove(
+      'findings',
+      tx.auditFinding.deleteMany({
+        where: { ...owned('findings'), auditId: { in: ids.audits }, remediationPlanRef: null },
+      })
+    );
+    const audits = await remove(
+      'audits',
+      tx.audit.deleteMany({
+        where: {
+          ...owned('audits'),
+          teamMembers: none,
+          requests: none,
+          findings: none,
+          evidence: none,
+          testResults: none,
+          meetings: none,
+          activities: none,
+          workpapers: none,
+          testProcedures: none,
+          planEntries: none,
+          portalUsers: none,
+        },
+      })
+    );
+
+    const employeeSource = {
+      correlatedEmployeeId: { in: ids.employees },
+      integrationId: { in: ids.integrations },
+    };
+    const training = await remove(
+      'training',
+      tx.employeeTrainingRecord.deleteMany({
+        where: { ...employeeSource, id: { in: ids.training } },
+      })
+    );
+    const checks = await remove(
+      'checks',
+      tx.employeeBackgroundCheck.deleteMany({
+        where: { ...employeeSource, id: { in: ids.checks } },
+      })
+    );
+    const employees = await remove(
+      'employees',
+      tx.correlatedEmployee.deleteMany({
+        where: {
+          ...owned('employees'),
+          backgroundChecks: none,
+          trainingRecords: none,
+          assetAssignments: none,
+          attestations: none,
+          accessRecords: none,
+          securityScores: none,
+        },
+      })
+    );
+    const integrations = await remove(
+      'integrations',
+      tx.integration.deleteMany({
+        where: {
+          ...owned('integrations'),
+          syncJobs: none,
+          complianceChecks: none,
+          customConfig: null,
+          evidenceCollectors: none,
+          sourceForEmployees: none,
+          backgroundChecks: none,
+          trainingRecords: none,
+          assetAssignments: none,
+          accessRecords: none,
+          securityScores: none,
+        },
+      })
+    );
+
+    const vendorAssessments = await remove(
+      'assessments',
+      tx.vendorAssessment.deleteMany({
+        where: {
+          ...owned('assessments'),
+          vendorId: { in: ids.vendors },
+          evidenceLinks: none,
+          assessmentConditions: none,
+        },
+      })
+    );
+    const vendors = await remove(
+      'vendors',
+      tx.vendor.deleteMany({
+        where: {
+          ...owned('vendors'),
+          assessments: none,
+          contracts: none,
+          contacts: none,
+          documents: none,
+          riskFindings: none,
+          accessReviews: none,
+          vendorTags: none,
+          vendorCertifications: none,
+        },
+      })
+    );
+    const riskScenarios = await remove(
+      'scenarios',
+      tx.riskScenarioTemplate.deleteMany({
+        where: owned('scenarios'),
+      })
+    );
+    const risks = await remove(
+      'risks',
+      tx.risk.deleteMany({
+        where: {
+          ...owned('risks'),
+          assets: none,
+          controls: none,
+          scenarios: none,
+          history: none,
+          workflowTasks: none,
+          assessment: null,
+          treatment: null,
+          riskTags: none,
+        },
+      })
+    );
+    const assets = await remove(
+      'assets',
+      tx.asset.deleteMany({
+        where: {
+          ...owned('assets'),
+          riskAssets: none,
+          vendorAccessSystems: none,
+          employeeAssetAssignments: none,
+        },
+      })
+    );
+    const policies = await remove(
+      'policies',
+      tx.policy.deleteMany({
+        where: {
+          ...owned('policies'),
+          versions: none,
+          approvals: none,
+          reviews: none,
+          controlLinks: none,
+          statusHistory: none,
+          knowledgeBaseLinks: none,
+          policyTags: none,
+          employeeAttestations: none,
+        },
+      })
+    );
+    other += await remove(
+      'evidenceLinks',
+      tx.evidenceControlLink.deleteMany({
+        where: {
+          id: { in: ids.evidenceLinks },
+          evidenceId: { in: ids.evidence },
+          implementationId: { in: ids.implementations },
+          controlId: { in: ids.controls },
+        },
+      })
+    );
+    const evidence = await remove(
+      'evidence',
+      tx.evidence.deleteMany({
+        where: {
+          ...owned('evidence'),
+          controlLinks: none,
+          testLinks: none,
+          requirementStatusLinks: none,
+          vendorAssessmentLinks: none,
+          knowledgeBaseLinks: none,
+          auditTestLinks: none,
+          evidenceTags: none,
+        },
+      })
+    );
+    other += await remove(
+      'mappings',
+      tx.controlMapping.deleteMany({
+        where: {
+          id: { in: ids.mappings },
+          frameworkId: { in: ids.frameworks },
+          requirementId: { in: ids.requirements },
+          controlId: { in: ids.controls },
+          history: none,
+        },
+      })
+    );
+    const controlImplementations = await remove(
+      'implementations',
+      tx.controlImplementation.deleteMany({
+        where: { ...owned('implementations'), controlId: { in: ids.controls } },
+      })
+    );
+    const controls = await remove(
+      'controls',
+      tx.control.deleteMany({
+        where: {
+          ...owned('controls'),
+          policyLinks: none,
+          requirementStatusLinks: none,
+          remediationTaskLinks: none,
+          knowledgeBaseLinks: none,
+          controlTags: none,
+        },
+      })
+    );
+    other += await remove(
+      'requirements',
+      tx.frameworkRequirement.deleteMany({
+        where: {
+          id: { in: ids.requirements },
+          frameworkId: { in: ids.frameworks },
+          mappings: none,
+          children: { none: { id: { notIn: ids.requirements } } },
+        },
+      })
+    );
+    const frameworks = await remove(
+      'frameworks',
+      tx.framework.deleteMany({
+        where: { ...owned('frameworks'), requirements: none, mappings: none },
+      })
+    );
+    return {
+      controls,
+      controlImplementations,
+      evidence,
+      policies,
+      risks,
+      riskScenarios,
+      vendors,
+      vendorAssessments,
+      employees,
+      employeeCompliance: training + checks,
+      assets,
+      integrations,
+      audits,
+      frameworks,
+      other,
+    };
+  }
+
+  // BC/DR uses UUID keys and cross-schema FKs outside the Prisma models.
+  private async deleteBcdr(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    ids: DemoManifest['ids']
+  ): Promise<number> {
+    const links = await tx.$queryRaw<{ linked: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM bcdr.dr_test_findings WHERE test_id = ANY(${ids.tests}::uuid[])
+          OR affected_process_id = ANY(${ids.processes}::uuid[])
+        UNION ALL SELECT 1 FROM bcdr.plan_versions WHERE plan_id = ANY(${ids.plans}::uuid[])
+        UNION ALL SELECT 1 FROM bcdr.plan_controls WHERE plan_id = ANY(${ids.plans}::uuid[])
+          OR control_id = ANY(${ids.controls}::text[])
+        UNION ALL SELECT 1 FROM bcdr.communication_plans WHERE bcdr_plan_id = ANY(${ids.plans}::uuid[])
+        UNION ALL SELECT 1 FROM bcdr.dr_tests WHERE plan_id = ANY(${ids.plans}::uuid[])
+          OR process_ids && ${ids.processes}::uuid[]
+        UNION ALL SELECT 1 FROM bcdr.process_dependencies WHERE dependent_process_id = ANY(${ids.processes}::uuid[])
+          OR dependency_process_id = ANY(${ids.processes}::uuid[])
+        UNION ALL SELECT 1 FROM bcdr.recovery_strategies WHERE process_id = ANY(${ids.processes}::uuid[])
+        UNION ALL SELECT 1 FROM bcdr.runbooks WHERE process_id = ANY(${ids.processes}::uuid[])
+        UNION ALL SELECT 1 FROM bcdr.process_assets WHERE process_id = ANY(${ids.processes}::uuid[])
+          OR asset_id = ANY(${ids.assets}::text[])
+        UNION ALL SELECT 1 FROM bcdr.bia_risks WHERE process_id = ANY(${ids.processes}::uuid[])
+          OR risk_id = ANY(${ids.risks}::text[])
+      ) AS linked
+    `;
+    if (links[0].linked)
+      throw new ConflictException('Demo BC/DR records are in use; reset refused.');
+    const tests = await tx.$executeRaw`
+      DELETE FROM bcdr.dr_tests WHERE organization_id = ${organizationId} AND id = ANY(${ids.tests}::uuid[])
+    `;
+    const plans = await tx.$executeRaw`
+      DELETE FROM bcdr.bcdr_plans WHERE organization_id = ${organizationId} AND id = ANY(${ids.plans}::uuid[])
+    `;
+    const processes = await tx.$executeRaw`
+      DELETE FROM bcdr.business_processes WHERE organization_id = ${organizationId} AND id = ANY(${ids.processes}::uuid[])
+    `;
+    return tests + plans + processes;
+  }
+
   async getDataSummary(organizationId: string): Promise<Record<string, number>> {
+    const where = { organizationId };
     const [
       controls,
       evidence,
@@ -403,19 +467,18 @@ export class ResetDataService {
       integrations,
       audits,
     ] = await Promise.all([
-      this.prisma.control.count({ where: { organizationId } }),
-      this.prisma.evidence.count({ where: { organizationId } }),
-      this.prisma.policy.count({ where: { organizationId } }),
-      this.prisma.risk.count({ where: { organizationId } }),
-      this.prisma.riskScenarioTemplate.count({ where: { organizationId } }),
-      this.prisma.vendor.count({ where: { organizationId } }),
-      this.prisma.correlatedEmployee.count({ where: { organizationId } }),
-      this.prisma.asset.count({ where: { organizationId } }),
-      this.prisma.integration.count({ where: { organizationId } }),
-      this.prisma.audit.count({ where: { organizationId } }),
+      this.prisma.control.count({ where }),
+      this.prisma.evidence.count({ where }),
+      this.prisma.policy.count({ where }),
+      this.prisma.risk.count({ where }),
+      this.prisma.riskScenarioTemplate.count({ where }),
+      this.prisma.vendor.count({ where }),
+      this.prisma.correlatedEmployee.count({ where }),
+      this.prisma.asset.count({ where }),
+      this.prisma.integration.count({ where }),
+      this.prisma.audit.count({ where }),
     ]);
-
-    return {
+    const summary = {
       controls,
       evidence,
       policies,
@@ -426,34 +489,7 @@ export class ResetDataService {
       assets,
       integrations,
       audits,
-      total: controls + evidence + policies + risks + riskScenarios + vendors + employees + assets + integrations + audits,
     };
-  }
-
-  private async createAuditLogEntry(
-    organizationId: string,
-    userId: string,
-    action: string,
-    details: Record<string, unknown>,
-  ): Promise<void> {
-    try {
-      await this.prisma.auditLog.create({
-        data: {
-          organization: { connect: { id: organizationId } },
-          userId,
-          action,
-          entityType: 'organization',
-          entityId: organizationId,
-          description: `${action}: ${action === 'data_reset_completed' ? 'All organization data has been reset' : 'Data reset initiated'}`,
-          changes: JSON.parse(JSON.stringify(details)),
-          ipAddress: '127.0.0.1',
-          userAgent: 'System',
-        },
-      });
-    } catch (error) {
-      // Don't fail the operation if audit log fails
-      this.logger.error(`Failed to create audit log: ${error}`);
-    }
+    return { ...summary, total: Object.values(summary).reduce((a, b) => a + b, 0) };
   }
 }
-

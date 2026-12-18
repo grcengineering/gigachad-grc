@@ -51,7 +51,7 @@ export class SeedController {
 
   @Post('reset')
   @EndpointRateLimit(ENDPOINT_RATE_LIMITS.SEED)
-  @ApiOperation({ summary: 'Reset all organization data' })
+  @ApiOperation({ summary: 'Remove the current organization’s tracked demo import' })
   @ApiBody({
     schema: {
       type: 'object',

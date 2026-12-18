@@ -29,6 +29,31 @@ Before running QA tests:
 
 ---
 
+## Local functional regression
+
+Use a disposable development database with demo fixtures, the six APIs, and Vite
+with `VITE_ENABLE_DEV_STUBS=false`. These tests create and modify records. Set
+`PLAYWRIGHT_BASE_URL` to the local frontend if it is not `http://localhost:3000`.
+
+```bash
+npx playwright install chromium firefox webkit
+npx playwright test --project=chromium --grep-invert 'clean stack release gate' --workers=2
+npx playwright test --config=playwright.compat.config.ts
+```
+
+Run the commands sequentially: each invocation shares one demo account. The
+functional fixture paces new page contexts across workers and fails on HTTP 429.
+The compatibility configuration exercises Firefox and WebKit, including keyboard
+and small-viewport navigation, policy transitions and spreadsheet evidence.
+The separate clean-stack gate requires its own deployment configuration.
+
+On a **fresh disposable** stack, also verify demo load → reset → reload before
+running tests that attach records to fixtures. Expect six processes, four plans,
+three exercises with date-matched labels and one Trust configuration after reload.
+Edited or pre-existing Trust settings must survive. Reset requires a tracked
+import; a legacy import without its manifest returns a conflict instead of
+guessing which data is disposable.
+
 ## Test Suite 1: Authentication & Authorization
 
 ### 1.1 User Login (Keycloak)

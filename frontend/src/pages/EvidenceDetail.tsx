@@ -553,57 +553,51 @@ function TextPreview({ evidenceId }: { evidenceId: string }) {
 }
 
 function ExcelPreview({ evidenceId }: { evidenceId: string }) {
-  const [sheets, setSheets] = useState<{ name: string; data: any[][] }[]>([]);
+  const [sheets, setSheets] = useState<{ name: string; data: string[][]; rowCount: number }[]>([]);
   const [activeSheet, setActiveSheet] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    setActiveSheet(0);
     const loadExcel = async () => {
       try {
-        const response = await authenticatedFetch(`/api/evidence/${evidenceId}/preview`);
+        const response = await authenticatedFetch(`/api/evidence/${evidenceId}/preview`, {
+          signal: controller.signal,
+        });
         if (!response.ok) throw new Error('Failed to load file');
 
-        const arrayBuffer = await response.arrayBuffer();
-        const { Workbook } = await import('exceljs');
-        const workbook = new Workbook();
-        await workbook.xlsx.load(arrayBuffer);
-
-        const parsedSheets = workbook.worksheets.map((worksheet) => {
-          const data: string[][] = [];
-          worksheet.eachRow({ includeEmpty: true }, (row) => {
-            const rowValues = Array.isArray(row.values) ? row.values.slice(1) : [];
-            data.push(
-              rowValues.map((cell) => {
-                if (cell == null) return '';
-                if (cell instanceof Date) return cell.toISOString();
-                if (typeof cell === 'object') {
-                  if ('text' in cell && typeof cell.text === 'string') return cell.text;
-                  if ('result' in cell && cell.result != null) return String(cell.result);
-                  if ('richText' in cell && Array.isArray(cell.richText)) {
-                    return cell.richText.map((part) => part.text ?? '').join('');
-                  }
-                  return String(cell);
-                }
-                return String(cell);
-              })
-            );
-          });
-          return {
-            name: worksheet.name,
-            data,
-          };
-        });
-
-        setSheets(parsedSheets);
-      } catch (err: any) {
-        setError(err.message);
+        const { default: readWorkbook } = await import('read-excel-file/universal-single-thread');
+        const workbook = await readWorkbook(await response.arrayBuffer(), { trim: false });
+        if (controller.signal.aborted) return;
+        setSheets(
+          workbook.map(({ sheet, data }) => ({
+            name: sheet,
+            rowCount: data.length,
+            // Keep empty cells so that values stay under their original headers.
+            data: data
+              .slice(0, 100)
+              .map((row) =>
+                Array.from(row, (cell) =>
+                  cell instanceof Date ? cell.toISOString() : String(cell ?? '')
+                )
+              ),
+          }))
+        );
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : 'Unable to read workbook');
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
     loadExcel();
+    return () => controller.abort();
   }, [evidenceId]);
 
   if (loading) {
@@ -651,23 +645,23 @@ function ExcelPreview({ evidenceId }: { evidenceId: string }) {
       <div className="overflow-auto max-h-[500px]">
         <table className="w-full text-sm">
           <tbody>
-            {currentSheet?.data.slice(0, 100).map((row, rowIndex) => (
+            {currentSheet?.data.map((row, rowIndex) => (
               <tr key={rowIndex} className={rowIndex === 0 ? 'bg-surface-100 font-semibold' : ''}>
                 {row.map((cell, cellIndex) => (
                   <td
                     key={cellIndex}
                     className="px-3 py-2 border border-surface-300 text-surface-700 whitespace-nowrap"
                   >
-                    {cell?.toString() || ''}
+                    {cell}
                   </td>
                 ))}
               </tr>
             ))}
           </tbody>
         </table>
-        {currentSheet?.data.length > 100 && (
+        {currentSheet?.rowCount > 100 && (
           <p className="text-center py-2 text-surface-500 text-sm">
-            Showing first 100 rows of {currentSheet.data.length}
+            Showing first 100 rows of {currentSheet.rowCount}
           </p>
         )}
       </div>

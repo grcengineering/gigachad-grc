@@ -95,12 +95,12 @@ export default function Policies() {
   const [isUploadOpen, setIsUploadOpen] = useState(false);
 
   const { data: policiesData, isLoading } = useQuery({
-    queryKey: ['policies', search],
+    queryKey: ['policies', 'list', search],
     queryFn: () => policiesApi.list({ search: search || undefined }).then((res) => res.data),
   });
 
   const { data: stats } = useQuery({
-    queryKey: ['policies-stats'],
+    queryKey: ['policies', 'stats'],
     queryFn: () => policiesApi.getStats().then((res) => res.data),
   });
 
@@ -256,7 +256,6 @@ export default function Policies() {
           onClose={() => setIsUploadOpen(false)}
           onSuccess={() => {
             queryClient.invalidateQueries({ queryKey: ['policies'] });
-            queryClient.invalidateQueries({ queryKey: ['policies-stats'] });
             setIsUploadOpen(false);
           }}
         />
