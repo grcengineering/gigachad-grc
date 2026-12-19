@@ -1,9 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Building2 } from 'lucide-react';
-import { vendorsApi } from '@/lib/api';
+import { Select, tiers, useVendorList, type VendorRow } from '@/components/tprm/FormFields';
 import {
   Button,
+  Input,
   Badge,
   PageHeader,
   DataTable,
@@ -12,18 +13,8 @@ import {
   type BadgeVariant,
 } from '@/components/ui';
 
-interface Vendor {
-  id: string;
-  vendorId: string;
-  name: string;
-  category: string;
-  tier: string;
-  status: string;
-  inherentRiskScore?: string;
-  createdAt: string;
-}
-
 const RISK_VARIANT: Record<string, BadgeVariant> = {
+  very_low: 'success',
   critical: 'danger',
   high: 'danger',
   medium: 'warning',
@@ -38,12 +29,20 @@ const STATUS_VARIANT: Record<string, BadgeVariant> = {
 export default function Vendors() {
   const navigate = useNavigate();
 
-  const { data: vendors = [], isLoading } = useQuery<Vendor[]>({
-    queryKey: ['vendors'],
-    queryFn: () => vendorsApi.list().then((res) => res.data),
-  });
+  const { data: vendors = [], isLoading, isError, refetch } = useVendorList();
+  const [search, setSearch] = useState('');
+  const [tier, setTier] = useState('');
+  const term = search.trim().toLowerCase();
+  const visibleVendors = vendors.filter(
+    (vendor) =>
+      (!tier || vendor.tier === tier) &&
+      (!term ||
+        [vendor.name, vendor.vendorId, vendor.category, vendor.status].some((field) =>
+          field.toLowerCase().replace(/_/g, ' ').includes(term)
+        ))
+  );
 
-  const columns: DataTableColumn<Vendor>[] = [
+  const columns: DataTableColumn<VendorRow>[] = [
     {
       id: 'name',
       accessorKey: 'name',
@@ -90,7 +89,7 @@ export default function Vendors() {
             dot
             className="capitalize"
           >
-            {row.original.inherentRiskScore}
+            {row.original.inherentRiskScore.replace(/_/g, ' ')}
           </Badge>
         ) : (
           <span className="text-small text-surface-500">Not assessed</span>
@@ -107,7 +106,7 @@ export default function Vendors() {
           dot
           className="capitalize"
         >
-          {row.original.status}
+          {row.original.status.replace(/_/g, ' ')}
         </Badge>
       ),
     },
@@ -129,29 +128,78 @@ export default function Vendors() {
         }
       />
 
-      <DataTable
-        data={vendors}
-        columns={columns}
-        loading={isLoading}
-        getRowId={(v) => v.id}
-        onRowClick={(v) => navigate(`/vendors/${v.id}`)}
-        emptyState={
+      {isError ? (
+        <div role="alert">
           <EmptyState
-            icon={<Building2 className="h-8 w-8" />}
-            title="No vendors yet"
-            description="Get started by adding your first vendor relationship."
-            action={
-              <Button
-                size="sm"
-                leftIcon={<Plus className="h-4 w-4" />}
-                onClick={() => navigate('/vendors/new')}
-              >
-                Add Vendor
-              </Button>
+            title="Couldn't load vendors"
+            description="The vendor list is unavailable."
+            action={<Button onClick={() => refetch()}>Try again</Button>}
+          />
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input
+              label="Search vendors"
+              type="search"
+              placeholder="Name, vendor ID, category or status"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <div>
+              <label htmlFor="tier-filter" className="mb-1.5 block text-sm font-medium">
+                Tier
+              </label>
+              <Select
+                id="tier-filter"
+                value={tier}
+                onChange={setTier}
+                options={[{ value: '', label: 'All tiers' }, ...tiers]}
+              />
+            </div>
+          </div>
+          <DataTable
+            data={visibleVendors}
+            columns={columns}
+            loading={isLoading}
+            getRowId={(v) => v.id}
+            onRowClick={(v) => navigate(`/vendors/${v.id}`)}
+            emptyState={
+              vendors.length ? (
+                <EmptyState
+                  title="No matching vendors"
+                  description="Try another search or tier."
+                  action={
+                    <Button
+                      onClick={() => {
+                        setSearch('');
+                        setTier('');
+                      }}
+                    >
+                      Clear filters
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={<Building2 className="h-8 w-8" />}
+                  title="No vendors yet"
+                  description="Get started by adding your first vendor relationship."
+                  action={
+                    <Button
+                      size="sm"
+                      leftIcon={<Plus className="h-4 w-4" />}
+                      onClick={() => navigate('/vendors/new')}
+                    >
+                      Add Vendor
+                    </Button>
+                  }
+                />
+              )
             }
           />
-        }
-      />
+        </>
+      )}
     </div>
   );
 }

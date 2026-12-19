@@ -1,4 +1,5 @@
-import { IsString, IsOptional, IsDateString } from 'class-validator';
+import { IsString, IsOptional, IsDateString, IsEnum, Matches } from 'class-validator';
+import { QuestionStatus } from '@prisma/client';
 
 export class UpdateQuestionDto {
   @IsString()
@@ -10,6 +11,7 @@ export class UpdateQuestionDto {
   category?: string;
 
   @IsString()
+  @Matches(/\S/)
   @IsOptional()
   questionText?: string;
 
@@ -17,9 +19,9 @@ export class UpdateQuestionDto {
   @IsOptional()
   answerText?: string;
 
-  @IsString()
+  @IsEnum(QuestionStatus)
   @IsOptional()
-  status?: string;
+  status?: QuestionStatus;
 
   @IsString()
   @IsOptional()

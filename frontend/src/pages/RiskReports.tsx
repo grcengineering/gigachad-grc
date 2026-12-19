@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import api, { risksApi } from '../lib/api';
+import api from '../lib/api';
+import { formatDateOnly } from '@/lib/date';
+import { categoryLabel, RISK_CATEGORIES, RISK_LEVELS } from '@/lib/riskUi';
 import { saveBlob } from '../lib/download';
 import {
   FileBarChart,
@@ -71,22 +73,6 @@ const REPORTS: ReportTemplate[] = [
   },
 ];
 
-const CATEGORY_OPTS = [
-  { value: 'security', label: 'Security' },
-  { value: 'compliance', label: 'Compliance' },
-  { value: 'operational', label: 'Operational' },
-  { value: 'financial', label: 'Financial' },
-  { value: 'strategic', label: 'Strategic' },
-];
-
-const LEVEL_OPTS = [
-  { value: 'very_high', label: 'Very High' },
-  { value: 'high', label: 'High' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'low', label: 'Low' },
-  { value: 'very_low', label: 'Very Low' },
-];
-
 const STATUS_OPTS = [
   { value: 'risk_identified', label: 'Risk Identified' },
   { value: 'actual_risk', label: 'Validated Risk' },
@@ -107,32 +93,27 @@ export default function RiskReports() {
   const [selectedReport, setSelectedReport] = useState<ReportType | null>(null);
   const [dateRange, setDateRange] = useState({ start: '', end: '' });
   const [filters, setFilters] = useState({ category: '', riskLevel: '', status: '' });
-  const { data: risksData, isLoading } = useQuery({
-    queryKey: ['risks', 'report', filters],
+  const invalidRange = Boolean(dateRange.start && dateRange.end && dateRange.start > dateRange.end);
+  const params = {
+    periodStart: dateRange.start || undefined,
+    periodEnd: dateRange.end || undefined,
+    category: filters.category || undefined,
+    riskLevel: filters.riskLevel || undefined,
+    status: filters.status || undefined,
+  };
+  const isTrend = selectedReport === 'risk-trends';
+  const {
+    data: risksData,
+    isLoading,
+    isError,
+  } = useQuery({
+    queryKey: ['risks', 'report', params],
     queryFn: () =>
-      api
-        .get('/api/risks/full', {
-          params: {
-            ...(filters.category && { category: filters.category }),
-            ...(filters.riskLevel && { riskLevel: filters.riskLevel }),
-            ...(filters.status && { status: filters.status }),
-            limit: 1000,
-          },
-        })
-        .then((r) => r.data),
-    enabled: !!selectedReport,
+      api.get('/api/risks/full', { params: { ...params, limit: 100 } }).then((r) => r.data),
+    enabled: !!selectedReport && !isTrend && !invalidRange,
   });
 
-  const previewRisks: PreviewRisk[] = (risksData?.risks ?? []).filter((risk: PreviewRisk) => {
-    const createdAt = risk.createdAt ? new Date(risk.createdAt).getTime() : undefined;
-    if (dateRange.start && createdAt && createdAt < new Date(dateRange.start).getTime())
-      return false;
-    if (dateRange.end && createdAt) {
-      const end = new Date(`${dateRange.end}T23:59:59.999`).getTime();
-      if (createdAt > end) return false;
-    }
-    return true;
-  });
+  const previewRisks: PreviewRisk[] = risksData?.risks ?? [];
   const previewData = {
     totalRisks: previewRisks.length,
     openRisks: previewRisks.filter((risk) => risk.status !== 'not_a_risk').length,
@@ -152,18 +133,14 @@ export default function RiskReports() {
     ).map(([category, count]) => ({ category, count })),
   };
 
-  const trendDays = (() => {
-    if (!dateRange.start) return 90;
-    const end = dateRange.end ? new Date(dateRange.end) : new Date();
-    const start = new Date(dateRange.start);
-    const days = Math.ceil((end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000));
-    return Number.isFinite(days) && days > 0 ? Math.min(days, 3650) : 90;
-  })();
-
-  const { data: trendData, isLoading: trendLoading } = useQuery<RiskTrendPoint[]>({
-    queryKey: ['risks', 'trend', trendDays],
-    queryFn: () => risksApi.getTrend(trendDays).then((r) => r.data),
-    enabled: selectedReport === 'risk-trends',
+  const {
+    data: trendData,
+    isLoading: trendLoading,
+    isError: trendError,
+  } = useQuery<RiskTrendPoint[]>({
+    queryKey: ['risks', 'trend', params],
+    queryFn: () => api.get('/api/risks/trend', { params }).then((r) => r.data),
+    enabled: isTrend && !invalidRange,
   });
 
   const exportMutation = useMutation({
@@ -173,11 +150,7 @@ export default function RiskReports() {
         '/api/reports/generate',
         {
           reportType: selectedReport.replace(/-/g, '_'),
-          periodStart: dateRange.start || undefined,
-          periodEnd: dateRange.end || undefined,
-          category: filters.category || undefined,
-          riskLevel: filters.riskLevel || undefined,
-          status: filters.status || undefined,
+          ...params,
           confidential: true,
         },
         { responseType: 'blob' }
@@ -208,6 +181,8 @@ export default function RiskReports() {
                 <Card
                   key={template.id}
                   interactive
+                  aria-pressed={active}
+                  aria-label={template.name}
                   onClick={() => setSelectedReport(template.id)}
                   className={cn(active && 'border-brand-500 bg-brand-500/5')}
                 >
@@ -251,6 +226,8 @@ export default function RiskReports() {
                       <Input
                         id="rep-start"
                         type="date"
+                        max={dateRange.end || undefined}
+                        aria-invalid={invalidRange}
                         value={dateRange.start}
                         onChange={(e) =>
                           setDateRange((prev) => ({ ...prev, start: e.target.value }))
@@ -265,13 +242,20 @@ export default function RiskReports() {
                       <Input
                         id="rep-end"
                         type="date"
+                        min={dateRange.start || undefined}
+                        aria-invalid={invalidRange}
                         value={dateRange.end}
                         onChange={(e) => setDateRange((prev) => ({ ...prev, end: e.target.value }))}
                       />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-4 mb-4">
+                  {invalidRange && (
+                    <p role="alert" className="mb-4 text-sm text-red-700">
+                      End date must be on or after the start date.
+                    </p>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
                     <div>
                       <Label>
                         <Filter className="h-3.5 w-3.5 inline mr-1 -mt-0.5" />
@@ -280,7 +264,7 @@ export default function RiskReports() {
                       <Select
                         value={filters.category}
                         onChange={(v) => setFilters((p) => ({ ...p, category: v }))}
-                        options={CATEGORY_OPTS}
+                        options={RISK_CATEGORIES}
                         placeholder="All Categories"
                         clearable
                       />
@@ -290,7 +274,7 @@ export default function RiskReports() {
                       <Select
                         value={filters.riskLevel}
                         onChange={(v) => setFilters((p) => ({ ...p, riskLevel: v }))}
-                        options={LEVEL_OPTS}
+                        options={RISK_LEVELS}
                         placeholder="All Levels"
                         clearable
                       />
@@ -315,6 +299,7 @@ export default function RiskReports() {
                       size="sm"
                       leftIcon={<Download className="h-4 w-4" />}
                       loading={exportMutation.isPending}
+                      disabled={invalidRange}
                       onClick={() => exportMutation.mutate()}
                     >
                       Export Report
@@ -328,10 +313,20 @@ export default function RiskReports() {
                   <CardTitle>Preview</CardTitle>
                 </CardHeader>
                 <CardBody density="comfy">
-                  {isLoading ? (
+                  {invalidRange ? (
+                    <p>Choose a valid period to preview this report.</p>
+                  ) : (isTrend ? trendError : isError) ? (
+                    <p role="alert">Unable to load the report preview. Please try again.</p>
+                  ) : isLoading ? (
                     <Skeleton className="h-40" />
                   ) : (
                     <>
+                      {!isTrend && risksData?.total > previewRisks.length && (
+                        <p className="mb-3 text-small text-surface-600">
+                          Preview based on the latest {previewRisks.length} of {risksData.total}{' '}
+                          matching risks.
+                        </p>
+                      )}
                       {selectedReport === 'executive-summary' && (
                         <ExecutiveSummaryPreview data={previewData} />
                       )}
@@ -444,7 +439,7 @@ function RiskRegisterPreview({ risks }: { risks: PreviewRisk[] }) {
             <tr key={risk.id} className="border-b border-surface-200/60">
               <td className="py-2 text-brand-700 font-mono text-xs">{risk.riskId}</td>
               <td className="py-2 text-surface-900">{risk.title}</td>
-              <td className="py-2 text-surface-700 capitalize">{risk.category}</td>
+              <td className="py-2 text-surface-700">{categoryLabel(risk.category)}</td>
               <td className="py-2">
                 <span
                   className={cn(
@@ -452,7 +447,7 @@ function RiskRegisterPreview({ risks }: { risks: PreviewRisk[] }) {
                     RISK_LEVEL_BG[risk.inherentRisk] || 'bg-surface-500'
                   )}
                 >
-                  {risk.inherentRisk}
+                  {risk.inherentRisk?.replace(/_/g, ' ') || 'Not assessed'}
                 </span>
               </td>
               <td className="py-2 text-surface-700 capitalize">
@@ -486,19 +481,19 @@ function RiskSummaryPreview({
         {(['very_high', 'high', 'medium', 'low', 'very_low'] as const).map((level) => (
           <PreviewStat
             key={level}
-            label={level}
+            label={level.replace(/_/g, ' ')}
             value={data?.byRiskLevel?.find((r) => r.level === level)?.count || 0}
           />
         ))}
       </div>
       <h4 className="text-h3 text-surface-900">By Category</h4>
       <div className="space-y-1.5">
-        {(data?.byCategory || []).slice(0, 4).map((cat) => (
+        {(data?.byCategory || []).map((cat) => (
           <div
             key={cat.category}
             className="flex justify-between items-center px-2.5 py-1.5 bg-surface-100 rounded"
           >
-            <span className="text-small text-surface-700 capitalize">{cat.category}</span>
+            <span className="text-small text-surface-700">{categoryLabel(cat.category)}</span>
             <span className="text-small text-surface-900 font-medium">{cat.count}</span>
           </div>
         ))}
@@ -572,7 +567,7 @@ function RiskTrendsPreview({ trends }: { trends: RiskTrendPoint[] }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-end gap-2 h-48 border-b border-surface-200 px-2">
+      <div className="flex items-end gap-2 h-48 border-b border-surface-200 px-2 overflow-x-auto">
         {trends.map((point) => {
           const total = point.created + point.assessed + point.mitigated + point.accepted;
           return (
@@ -596,7 +591,7 @@ function RiskTrendsPreview({ trends }: { trends: RiskTrendPoint[] }) {
                 )}
               </div>
               <span className="text-[10px] text-surface-500 mt-1 truncate">
-                {new Date(`${point.week}T00:00:00`).toLocaleDateString(undefined, {
+                {formatDateOnly(point.week, {
                   month: 'short',
                   day: 'numeric',
                 })}

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -13,6 +14,9 @@ import {
   Layers,
 } from 'lucide-react';
 import api from '@/lib/api';
+import { auditTypes, type AuditFields } from '@/lib/audits';
+import { dateInputValue, formatDateOnly as formatDate } from '@/lib/date';
+import AuditNew from './AuditNew';
 import {
   Badge,
   Button,
@@ -35,6 +39,7 @@ interface Finding {
   title: string;
   severity: string;
   status: string;
+  targetDate?: string;
 }
 
 interface AuditRequest {
@@ -50,6 +55,7 @@ interface Workpaper {
   name?: string;
   title?: string;
   reference?: string;
+  workpaperNumber?: string;
   status?: string;
 }
 
@@ -61,28 +67,15 @@ interface Procedure {
   description?: string;
 }
 
-interface Audit {
-  id: string;
+interface Audit extends AuditFields {
   auditId: string;
-  name: string;
-  description?: string;
-  auditType: string;
-  framework?: string;
-  status: string;
-  isExternal: boolean;
-  leadAuditor?: string;
   leadAuditorName?: string;
-  externalFirmName?: string;
-  externalFirmContact?: string;
-  plannedStartDate?: string;
-  plannedEndDate?: string;
   actualStartDate?: string;
   actualEndDate?: string;
-  scope?: string;
   findings?: Finding[];
   requests?: AuditRequest[];
   workpapers?: Workpaper[];
-  procedures?: Procedure[];
+  testProcedures?: Procedure[];
   _count?: {
     findings?: number;
     requests?: number;
@@ -98,15 +91,6 @@ const STATUS_VARIANT: Record<string, BadgeVariant> = {
   reporting: 'brand',
   completed: 'success',
   cancelled: 'neutral',
-};
-
-const TYPE_LABEL: Record<string, string> = {
-  internal: 'Internal',
-  external: 'External',
-  surveillance: 'Surveillance',
-  certification: 'Certification',
-  regulatory: 'Regulatory',
-  internal_review: 'Internal Review',
 };
 
 const SEVERITY_VARIANT: Record<string, BadgeVariant> = {
@@ -136,11 +120,58 @@ const REQUEST_STATUS_VARIANT: Record<string, BadgeVariant> = {
   overdue: 'danger',
 };
 
-function formatDate(value?: string) {
-  if (!value) return '—';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString();
+function exportAudit(audit: Audit) {
+  // Only export report fields, never the raw response, portal data or nested comments.
+  const report = {
+    auditId: audit.auditId,
+    name: audit.name,
+    auditType: audit.auditType,
+    status: audit.status,
+    framework: audit.framework,
+    scope: audit.scope,
+    description: audit.description,
+    leadAuditor: audit.leadAuditorName ?? audit.leadAuditorId,
+    auditFirm: audit.auditFirm,
+    externalLeadName: audit.externalLeadName,
+    externalLeadEmail: audit.externalLeadEmail,
+    plannedStartDate: dateInputValue(audit.plannedStartDate),
+    plannedEndDate: dateInputValue(audit.plannedEndDate),
+    actualStartDate: dateInputValue(audit.actualStartDate),
+    actualEndDate: dateInputValue(audit.actualEndDate),
+    findings: audit.findings?.map(({ findingNumber, title, severity, status, targetDate }) => ({
+      findingNumber,
+      title,
+      severity,
+      status,
+      targetDate: dateInputValue(targetDate),
+    })),
+    requests: audit.requests?.map(({ requestNumber, title, status, dueDate }) => ({
+      requestNumber,
+      title,
+      status,
+      dueDate: dateInputValue(dueDate),
+    })),
+    workpapers: audit.workpapers?.map(({ workpaperNumber, title, status }) => ({
+      workpaperNumber,
+      title,
+      status,
+    })),
+    procedures: audit.testProcedures?.map(({ title, description, status }) => ({
+      title,
+      description,
+      status,
+    })),
+  };
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' })
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${audit.auditId.replace(/[^\w.-]/g, '_')}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function MetaCell({
@@ -158,7 +189,7 @@ function MetaCell({
         {icon}
         <span>{label}</span>
       </div>
-      <div className="mt-1 text-body text-surface-900">{children}</div>
+      <div className="mt-1 text-body text-surface-900 break-words">{children}</div>
     </div>
   );
 }
@@ -166,6 +197,7 @@ function MetaCell({
 export default function AuditDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [editingId, setEditingId] = useState<string>();
 
   const {
     data: audit,
@@ -217,12 +249,16 @@ export default function AuditDetail() {
     );
   }
 
+  if (editingId === audit.id)
+    return <AuditNew audit={audit} onClose={() => setEditingId(undefined)} />;
+
   const findings = audit.findings ?? [];
   const requests = audit.requests ?? [];
   const workpapers = audit.workpapers ?? [];
-  const procedures = audit.procedures ?? [];
+  const procedures = audit.testProcedures ?? [];
   const findingsCount = audit._count?.findings ?? findings.length;
-  const typeLabel = TYPE_LABEL[audit.auditType] ?? audit.auditType;
+  const typeLabel =
+    auditTypes.find(({ value }) => value === audit.auditType)?.label ?? audit.auditType;
 
   const findingColumns: DataTableColumn<Finding>[] = [
     {
@@ -303,20 +339,22 @@ export default function AuditDetail() {
               {formatDate(audit.actualEndDate)}
             </p>
           </div>
-          {audit.externalFirmName && (
+          {audit.auditFirm && (
             <div>
               <p className="text-xs text-surface-500 uppercase tracking-wider font-medium">
                 External Firm
               </p>
-              <p className="mt-1 text-body text-surface-900">{audit.externalFirmName}</p>
+              <p className="mt-1 text-body text-surface-900">{audit.auditFirm}</p>
             </div>
           )}
-          {audit.externalFirmContact && (
+          {(audit.externalLeadName || audit.externalLeadEmail) && (
             <div>
               <p className="text-xs text-surface-500 uppercase tracking-wider font-medium">
                 Firm Contact
               </p>
-              <p className="mt-1 text-body text-surface-900">{audit.externalFirmContact}</p>
+              <p className="mt-1 text-body text-surface-900 break-words">
+                {[audit.externalLeadName, audit.externalLeadEmail].filter(Boolean).join(' · ')}
+              </p>
             </div>
           )}
         </div>
@@ -379,9 +417,10 @@ export default function AuditDetail() {
         ) : (
           <div className="space-y-2">
             {requests.map((request) => (
-              <div
+              <Link
                 key={request.id}
-                className="flex items-center justify-between gap-3 p-3 rounded-md bg-white border border-surface-200"
+                to={`/audit-requests/${request.id}`}
+                className="flex items-center justify-between gap-3 p-3 rounded-md bg-white border border-surface-200 hover:border-brand-500"
               >
                 <div className="min-w-0">
                   <p className="text-surface-900 font-medium truncate">{request.title}</p>
@@ -393,7 +432,7 @@ export default function AuditDetail() {
                 <Badge variant={REQUEST_STATUS_VARIANT[request.status] ?? 'neutral'} size="sm">
                   {(request.status || '').replace(/_/g, ' ')}
                 </Badge>
-              </div>
+              </Link>
             ))}
           </div>
         )}
@@ -428,8 +467,10 @@ export default function AuditDetail() {
                   <p className="text-surface-900 font-medium truncate">
                     {wp.name ?? wp.title ?? wp.reference ?? 'Untitled workpaper'}
                   </p>
-                  {wp.reference && (
-                    <p className="text-xs text-surface-500 font-mono">{wp.reference}</p>
+                  {(wp.workpaperNumber || wp.reference) && (
+                    <p className="text-xs text-surface-500 font-mono">
+                      {wp.workpaperNumber ?? wp.reference}
+                    </p>
                   )}
                 </div>
                 {wp.status && (
@@ -500,7 +541,7 @@ export default function AuditDetail() {
         title={
           <span className="flex items-center gap-3 flex-wrap">
             <span className="font-mono text-h2 text-surface-700">{audit.auditId}</span>
-            <span>{audit.name}</span>
+            <span className="min-w-0 break-words">{audit.name}</span>
           </span>
         }
         meta={
@@ -510,10 +551,21 @@ export default function AuditDetail() {
         }
         actions={
           <>
-            <Button variant="outline" size="sm" leftIcon={<Pencil className="h-4 w-4" />}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setEditingId(audit.id)}
+              leftIcon={<Pencil className="h-4 w-4" />}
+            >
               Edit
             </Button>
-            <Button variant="secondary" size="sm" leftIcon={<Download className="h-4 w-4" />}>
+            <Button
+              variant="secondary"
+              size="sm"
+              title="Download audit report (JSON)"
+              onClick={() => exportAudit(audit)}
+              leftIcon={<Download className="h-4 w-4" />}
+            >
               Export
             </Button>
           </>
@@ -530,7 +582,7 @@ export default function AuditDetail() {
               {audit.framework ?? '—'}
             </MetaCell>
             <MetaCell label="Lead Auditor" icon={<User className="h-3.5 w-3.5" />}>
-              {audit.leadAuditorName ?? audit.leadAuditor ?? '—'}
+              {audit.leadAuditorName ?? audit.leadAuditorId ?? '—'}
             </MetaCell>
             <MetaCell label="Window" icon={<Calendar className="h-3.5 w-3.5" />}>
               <span className="tabular-nums">
@@ -542,6 +594,7 @@ export default function AuditDetail() {
       </Card>
 
       <Tabs
+        className="max-w-full flex-wrap"
         tabs={[
           { label: 'Overview', content: overviewTab },
           { label: `Findings (${findingsCount})`, content: findingsTab },

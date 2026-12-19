@@ -196,20 +196,25 @@ test('standardizes backend controller prefixes on same-origin API paths', () => 
 
 test('uses implemented frontend paths and methods instead of shadow contracts', () => {
   const assessments = read('frontend/src/pages/AssessmentDetail.tsx');
+  const tprmRecord = read('frontend/src/components/tprm/useTprmRecord.ts');
   const apiClient = read('frontend/src/lib/api.ts');
   const answerTemplates = read('frontend/src/pages/AnswerTemplates.tsx');
   const scheduledReports = read('frontend/src/pages/ScheduledReportsPage.tsx');
   const tprmConfig = read('frontend/src/pages/TPRMConfiguration.tsx');
   const auditorLogin = read('frontend/src/pages/AuditorLogin.tsx');
-  assert.match(assessments, /vendorAssessmentsApi/);
+  assert.match(assessments, /useTprmRecord<[^>]+>\('vendor-assessments'\)/);
+  assert.match(tprmRecord, /const endpoint = `\/api\/\$\{resource\}`/);
+  assert.match(tprmRecord, /api\.patch<T>\(`\$\{endpoint\}\/\$\{id\}`/);
   assert.match(apiClient, /api\.get\('\/api\/vendor-assessments'/);
   assert.match(apiClient, /api\.patch\(`\/api\/vendor-assessments/);
   assert.match(answerTemplates, /api\.patch\(`\/api\/answer-templates/);
   assert.match(scheduledReports, /scheduledReportsApi/);
   assert.match(apiClient, /api\.get\('\/api\/scheduled-reports'\)/);
-  assert.match(tprmConfig, /api\.get\('\/api\/tprm-config'\)/);
+  assert.match(tprmConfig, /const endpoint = '\/api\/tprm-config'/);
+  assert.match(tprmConfig, /api\.get\(endpoint\)/);
+  assert.match(tprmConfig, /api\.put\(endpoint, payload\)/);
   assert.match(auditorLogin, /api\.post<AuditorLoginResponse>\('\/api\/audit-portal\/auth'/);
-  for (const source of [assessments, scheduledReports, tprmConfig, auditorLogin]) {
+  for (const source of [assessments, tprmRecord, scheduledReports, tprmConfig, auditorLogin]) {
     assert.doesNotMatch(
       source,
       /\/api\/(?:reports\/scheduled|config\/tprm|auditor\/|assessments(?:\/|`|'|"))/

@@ -10,6 +10,7 @@ describe('QuestionnairesService', () => {
   let service: QuestionnairesService;
 
   const mockPrismaService = {
+    $transaction: jest.fn(),
     questionnaireRequest: {
       create: jest.fn(),
       findMany: jest.fn(),
@@ -37,7 +38,7 @@ describe('QuestionnairesService', () => {
   const mockCacheService = {
     get: jest.fn(),
     set: jest.fn(),
-    delete: jest.fn(),
+    del: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -106,6 +107,35 @@ describe('QuestionnairesService', () => {
         })
       );
     });
+
+    it('creates every imported question inside the request write and expires the queue', async () => {
+      mockPrismaService.questionnaireRequest.create.mockResolvedValue(mockCreatedQuestionnaire);
+      await service.create({ ...mockCreateDto, questions: ['First?', 'Second?'] }, 'user-123');
+      expect(mockPrismaService.questionnaireRequest.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            questions: {
+              create: [
+                { questionNumber: '1', questionText: 'First?' },
+                { questionNumber: '2', questionText: 'Second?' },
+              ],
+            },
+          }),
+        })
+      );
+      expect(mockPrismaService.questionnaireQuestion.create).not.toHaveBeenCalled();
+      expect(mockCacheService.del).toHaveBeenCalledWith('questionnaire-dashboard-queue:org-123');
+    });
+
+    it('does not report success if nested question creation fails', async () => {
+      mockPrismaService.questionnaireRequest.create.mockRejectedValueOnce(
+        new Error('Write failed')
+      );
+      await expect(
+        service.create({ ...mockCreateDto, questions: ['First?'] }, 'user-123')
+      ).rejects.toThrow('Write failed');
+      expect(mockAuditService.log).not.toHaveBeenCalled();
+    });
   });
 
   describe('findAll', () => {
@@ -163,6 +193,22 @@ describe('QuestionnairesService', () => {
       });
     });
 
+    it('maps the Completed tab to request statuses and rejects unknown filters', async () => {
+      await service.findAll('org-123', { status: 'completed' });
+      expect(mockPrismaService.questionnaireRequest.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            organizationId: 'org-123',
+            deletedAt: null,
+            status: { in: ['answered', 'approved'] },
+          },
+        })
+      );
+      await expect(service.findAll('org-123', { status: 'not-a-status' })).rejects.toThrow(
+        'Unknown questionnaire status'
+      );
+    });
+
     it('should filter by priority', async () => {
       mockPrismaService.questionnaireRequest.findMany.mockResolvedValue([mockQuestionnaires[0]]);
 
@@ -203,6 +249,52 @@ describe('QuestionnairesService', () => {
     });
   });
 
+  describe('answer progress', () => {
+    it.each([
+      ['partial', 'First reply', ['completed', 'pending'], 'pending', 'in_progress'],
+      ['complete', 'Second reply', ['completed', 'completed'], 'in_progress', 'answered'],
+      ['clear', '', ['pending', 'pending'], 'in_progress', 'pending'],
+      ['approved', 'Reply', ['completed'], 'approved', 'approved'],
+    ] as const)(
+      'keeps the question and request consistent on %s',
+      async (_, answerText, statuses, status, expected) => {
+        mockPrismaService.$transaction.mockImplementationOnce((execute) =>
+          execute(mockPrismaService)
+        );
+        mockPrismaService.questionnaireQuestion.findFirst.mockResolvedValueOnce({
+          id: 'question',
+          questionnaireId: 'request',
+          questionnaire: { organizationId: 'org-123' },
+        });
+        mockPrismaService.questionnaireRequest.update.mockResolvedValueOnce({
+          status,
+          questions: statuses.map((value) => ({ status: value })),
+        });
+        await service.updateQuestion('question', { answerText }, 'user-123', 'org-123');
+        expect(mockPrismaService.questionnaireQuestion.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              answerText,
+              status: answerText ? 'completed' : 'pending',
+            }),
+          })
+        );
+        if (expected === 'approved') {
+          expect(mockPrismaService.questionnaireRequest.update).toHaveBeenCalledTimes(1);
+        } else {
+          expect(mockPrismaService.questionnaireRequest.update).toHaveBeenLastCalledWith({
+            where: { id: 'request' },
+            data: {
+              status: expected,
+              completedAt: expected === 'answered' ? expect.any(Date) : null,
+            },
+          });
+        }
+        expect(mockCacheService.del).toHaveBeenCalledWith('questionnaire-dashboard-queue:org-123');
+      }
+    );
+  });
+
   describe('update', () => {
     const mockUpdateDto = {
       title: 'Updated Questionnaire',
@@ -218,6 +310,7 @@ describe('QuestionnairesService', () => {
       mockPrismaService.questionnaireRequest.findFirst.mockResolvedValue({
         id: 'quest-123',
         organizationId: 'org-123',
+        questions: [],
       });
       mockPrismaService.questionnaireRequest.update.mockResolvedValue(mockUpdatedQuestionnaire);
 

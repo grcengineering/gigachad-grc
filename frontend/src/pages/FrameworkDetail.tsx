@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { frameworksApi, mappingsApi, usersApi } from '@/lib/api';
+import { dateInputValue, formatDateOnly } from '@/lib/date';
 import { CategoryChip, Button, Input, Textarea, Select, Dialog, Badge } from '@/components/ui';
 import toast from 'react-hot-toast';
 import CommentsPanel from '@/components/CommentsPanel';
@@ -58,6 +59,10 @@ function findRequirement(tree: any[], targetId: string): any | null {
 
 export default function FrameworkDetail() {
   const { id } = useParams<{ id: string }>();
+  return <FrameworkView key={id} id={id!} />;
+}
+
+function FrameworkView({ id }: { id: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const [expandedReqs, setExpandedReqs] = useState<Set<string>>(new Set());
@@ -128,6 +133,8 @@ export default function FrameworkDetail() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['framework-requirements', id] });
       queryClient.invalidateQueries({ queryKey: ['framework-readiness', id] });
+      queryClient.invalidateQueries({ queryKey: ['frameworks'] });
+      queryClient.invalidateQueries({ queryKey: ['reports', 'mapping-gaps'] });
       setIsCreateModalOpen(false);
       setFormData({ reference: '', title: '', description: '', guidance: '', isCategory: false });
       toast.success('Requirement created successfully');
@@ -206,12 +213,16 @@ export default function FrameworkDetail() {
           <ArrowLeftIcon className="w-4 h-4 mr-1" />
           Back to Frameworks
         </Link>
-        <div className="flex items-start justify-between">
-          <div>
+        <div className="flex flex-wrap items-start justify-between gap-2 [overflow-wrap:anywhere]">
+          <div className="min-w-0">
             <h1 className="text-2xl font-bold text-surface-900">{framework.name}</h1>
             <p className="text-surface-600 mt-1">{framework.description}</p>
           </div>
-          <CategoryChip value={framework.type} case="upper" />
+          <CategoryChip
+            value={framework.type}
+            case="upper"
+            className="max-w-full whitespace-normal"
+          />
         </div>
       </div>
 
@@ -271,8 +282,8 @@ export default function FrameworkDetail() {
 
       {/* Requirements Tree */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className={clsx('card', selectedReq ? 'lg:col-span-2' : 'lg:col-span-3')}>
-          <div className="p-4 border-b border-surface-200 flex items-center justify-between">
+        <div className={clsx('card min-w-0', selectedReq ? 'lg:col-span-2' : 'lg:col-span-3')}>
+          <div className="p-4 border-b border-surface-200 flex flex-wrap gap-3 items-center justify-between">
             <div>
               <h2 className="text-lg font-semibold text-surface-900">Requirements</h2>
               <p className="text-sm text-surface-600 mt-1">
@@ -281,7 +292,7 @@ export default function FrameworkDetail() {
                   : 'Add requirements to define compliance criteria'}
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 variant="secondary"
                 size="sm"
@@ -332,6 +343,7 @@ export default function FrameworkDetail() {
         {/* Requirement Detail Panel */}
         {selectedReq && (
           <RequirementDetailPanel
+            key={selectedReq.id}
             requirement={selectedReq}
             frameworkId={id!}
             onClose={() => setSelectedReq(null)}
@@ -681,9 +693,7 @@ function RequirementDetailPanel({
   const [isEditing, setIsEditing] = useState(false);
   const [selectedOwner, setSelectedOwner] = useState<string>(requirement.ownerId || '');
   const [ownerNotes, setOwnerNotes] = useState(requirement.ownerNotes || '');
-  const [dueDate, setDueDate] = useState(
-    requirement.dueDate ? requirement.dueDate.split('T')[0] : ''
-  );
+  const [dueDate, setDueDate] = useState(dateInputValue(requirement.dueDate));
   const [priority, setPriority] = useState(requirement.priority || '');
 
   const { data: mappings, isLoading } = useQuery({
@@ -706,8 +716,9 @@ function RequirementDetailPanel({
 
   const updateMutation = useMutation({
     mutationFn: (data: any) => frameworksApi.updateRequirement(frameworkId, requirement.id, data),
-    onSuccess: () => {
+    onSuccess: ({ data }) => {
       toast.success('Requirement updated');
+      queryClient.setQueryData(['requirement-detail', frameworkId, requirement.id], data);
       queryClient.invalidateQueries({
         queryKey: ['requirement-detail', frameworkId, requirement.id],
       });
@@ -728,17 +739,22 @@ function RequirementDetailPanel({
     });
   };
 
-  // Use detail data if available
-  const currentOwner = reqDetail?.owner || requirement.owner;
-  const currentNotes = reqDetail?.ownerNotes || requirement.ownerNotes;
-  const currentDueDate = reqDetail?.dueDate || requirement.dueDate;
-  const currentPriority = reqDetail?.priority || requirement.priority;
+  // A cleared field in the latest detail is authoritative, even when null or empty.
+  const current = reqDetail ?? requirement;
+  const currentOwner = current.owner;
+  const currentNotes = current.ownerNotes;
+  const currentDueDate = current.dueDate;
+  const currentPriority = current.priority;
 
   return (
-    <div className="card lg:col-span-1 h-fit sticky top-4">
+    <div className="card min-w-0 lg:col-span-1 h-fit lg:sticky lg:top-4 [overflow-wrap:anywhere]">
       <div className="p-4 border-b border-surface-200 flex items-center justify-between">
         <h3 className="font-semibold text-surface-900">Requirement Details</h3>
-        <button onClick={onClose} className="p-1 hover:bg-surface-200 rounded transition-colors">
+        <button
+          aria-label="Close requirement"
+          onClick={onClose}
+          className="p-1 hover:bg-surface-200 rounded transition-colors"
+        >
           <XMarkIcon className="w-5 h-5 text-surface-600" />
         </button>
       </div>
@@ -770,9 +786,9 @@ function RequirementDetailPanel({
               {!isEditing ? (
                 <button
                   onClick={() => {
-                    setSelectedOwner(currentOwner?.id || '');
+                    setSelectedOwner(current.ownerId ?? currentOwner?.id ?? '');
                     setOwnerNotes(currentNotes || '');
-                    setDueDate(currentDueDate ? currentDueDate.split('T')[0] : '');
+                    setDueDate(dateInputValue(currentDueDate));
                     setPriority(currentPriority || '');
                     setIsEditing(true);
                   }}
@@ -836,8 +852,11 @@ function RequirementDetailPanel({
 
                 {/* Due Date */}
                 <div>
-                  <label className="block text-xs text-surface-600 mb-1">Due Date</label>
+                  <label htmlFor="requirement-due" className="block text-xs text-surface-600 mb-1">
+                    Due Date
+                  </label>
                   <Input
+                    id="requirement-due"
                     type="date"
                     inputSize="sm"
                     value={dueDate}
@@ -847,8 +866,14 @@ function RequirementDetailPanel({
 
                 {/* Notes */}
                 <div>
-                  <label className="block text-xs text-surface-600 mb-1">Notes</label>
+                  <label
+                    htmlFor="requirement-notes"
+                    className="block text-xs text-surface-600 mb-1"
+                  >
+                    Notes
+                  </label>
                   <Textarea
+                    id="requirement-notes"
                     value={ownerNotes}
                     onChange={(e) => setOwnerNotes(e.target.value)}
                     rows={3}
@@ -890,7 +915,7 @@ function RequirementDetailPanel({
                   <div className="flex items-center gap-2 p-2 bg-surface-100/50 rounded-lg">
                     <CalendarIcon className="w-4 h-4 text-surface-500" />
                     <span className="text-sm text-surface-700">
-                      Due: {new Date(currentDueDate).toLocaleDateString()}
+                      Due: {formatDateOnly(currentDueDate)}
                     </span>
                   </div>
                 )}

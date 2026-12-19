@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BookOpen,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { HELP_CONTENT } from '@/lib/helpContent';
 import { useDebounce } from '@/hooks/useDebounce';
+import { usePageSearch } from '@/hooks/usePageSearch';
 import { Card, CardBody, EmptyState, Input, PageHeader } from '@/components/ui';
 
 const ICONS: Record<string, typeof BookOpen> = {
@@ -29,7 +30,7 @@ function iconFor(id: string) {
 }
 
 export default function HelpCenter() {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePageSearch();
   const debouncedSearch = useDebounce(search, 200);
 
   const filtered = useMemo(() => {
@@ -64,6 +65,7 @@ export default function HelpCenter() {
             </p>
             <div className="max-w-lg mx-auto">
               <Input
+                aria-label="Search help"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search help…"
@@ -114,6 +116,7 @@ export default function HelpCenter() {
                     <li key={article.slug}>
                       <Link
                         to={`/help/${category.id}/${article.slug}`}
+                        state={{ helpSearch: search }}
                         className="block text-body text-surface-800 hover:text-brand-700 hover:underline underline-offset-2"
                       >
                         {article.title}

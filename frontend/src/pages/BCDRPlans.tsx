@@ -137,8 +137,7 @@ export default function BCDRPlans() {
       setSearchParams(next, { replace: true });
     }, 300);
     return () => clearTimeout(handle);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchInput]);
+  }, [search, searchInput, searchParams, setSearchParams]);
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -155,7 +154,7 @@ export default function BCDRPlans() {
     setSearchParams(next);
   };
 
-  const { data, isLoading } = useQuery<PlansResponse>({
+  const { data, isLoading, isError } = useQuery<PlansResponse>({
     queryKey: ['bcdr', 'plans', { search, planType, status, page }],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -332,28 +331,34 @@ export default function BCDRPlans() {
         getRowId={(p) => p.id}
         onRowClick={(p) => navigate(`/bcdr/plans/${p.id}`)}
         emptyState={
-          <EmptyState
-            icon={<FileText className="h-8 w-8" />}
-            title="No plans found"
-            description={
-              activeFilters.length
-                ? 'Try clearing your filters to see all plans.'
-                : 'Create your first BC/DR plan to begin tracking continuity coverage.'
-            }
-            action={
-              activeFilters.length ? (
-                <Button variant="outline" size="sm" onClick={clearAll}>
-                  Clear filters
-                </Button>
-              ) : (
-                <Link to="/bcdr/plans/new">
-                  <Button size="sm" leftIcon={<Plus className="h-4 w-4" />}>
-                    Create Plan
+          isError ? (
+            <p role="alert" className="p-4">
+              Unable to load plans. Try again or clear your filters.
+            </p>
+          ) : (
+            <EmptyState
+              icon={<FileText className="h-8 w-8" />}
+              title="No plans found"
+              description={
+                activeFilters.length
+                  ? 'Try clearing your filters to see all plans.'
+                  : 'Create your first BC/DR plan to begin tracking continuity coverage.'
+              }
+              action={
+                activeFilters.length ? (
+                  <Button variant="outline" size="sm" onClick={clearAll}>
+                    Clear filters
                   </Button>
-                </Link>
-              )
-            }
-          />
+                ) : (
+                  <Link to="/bcdr/plans/new">
+                    <Button size="sm" leftIcon={<Plus className="h-4 w-4" />}>
+                      Create Plan
+                    </Button>
+                  </Link>
+                )
+              }
+            />
+          )
         }
       />
 

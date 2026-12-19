@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import * as ExcelJS from 'exceljs';
+import { QuestionStatus } from '@prisma/client';
 
 export interface ExportOptions {
   format: 'excel' | 'csv' | 'json';
@@ -30,6 +31,8 @@ interface ExportQuestionnaire {
   questions: ExportQuestion[];
 }
 
+const isAnswered = (question: ExportQuestion) => question.status === QuestionStatus.completed;
+
 @Injectable()
 export class QuestionnaireExportService {
   constructor(private prisma: PrismaService) {}
@@ -54,6 +57,9 @@ export class QuestionnaireExportService {
     if (!questionnaire) {
       throw new NotFoundException(`Questionnaire with ID ${id} not found`);
     }
+    questionnaire.questions.sort((a, b) =>
+      (a.questionNumber ?? '').localeCompare(b.questionNumber ?? '', 'en', { numeric: true })
+    );
 
     switch (options.format) {
       case 'excel':
@@ -118,7 +124,7 @@ export class QuestionnaireExportService {
       sheet.addRow(['Priority:', questionnaire.priority]);
       sheet.addRow([
         'Due Date:',
-        questionnaire.dueDate ? new Date(questionnaire.dueDate).toLocaleDateString() : 'N/A',
+        questionnaire.dueDate ? questionnaire.dueDate.toISOString().slice(0, 10) : 'N/A',
       ]);
       sheet.addRow(['Created:', new Date(questionnaire.createdAt).toLocaleDateString()]);
       if (questionnaire.completedAt) {
@@ -151,7 +157,7 @@ export class QuestionnaireExportService {
     const questions =
       options.includePending !== false
         ? questionnaire.questions
-        : questionnaire.questions.filter((q) => q.status === 'answered' || q.status === 'approved');
+        : questionnaire.questions.filter(isAnswered);
 
     questions.forEach((question, index) => {
       const row = sheet.addRow([
@@ -167,7 +173,7 @@ export class QuestionnaireExportService {
       row.getCell(3).alignment = { wrapText: true, vertical: 'top' };
 
       // Color code by status
-      if (question.status === 'answered' || question.status === 'approved') {
+      if (isAnswered(question)) {
         row.getCell(4).fill = {
           type: 'pattern',
           pattern: 'solid',
@@ -187,7 +193,7 @@ export class QuestionnaireExportService {
     const _totalRow = sheet.addRow(['', `Total Questions: ${questionnaire.questions.length}`]);
     const _answeredRow = sheet.addRow([
       '',
-      `Answered: ${questionnaire.questions.filter((q) => q.status === 'answered' || q.status === 'approved').length}`,
+      `Answered: ${questionnaire.questions.filter(isAnswered).length}`,
     ]);
     const _pendingRow = sheet.addRow([
       '',
@@ -211,18 +217,18 @@ export class QuestionnaireExportService {
     const questions =
       options.includePending !== false
         ? questionnaire.questions
-        : questionnaire.questions.filter((q) => q.status === 'answered' || q.status === 'approved');
+        : questionnaire.questions.filter(isAnswered);
 
     questions.forEach((question, index) => {
       rows.push(
         [
           question.questionNumber || (index + 1).toString(),
-          this.escapeCsv(question.questionText),
-          this.escapeCsv(question.answerText || ''),
+          question.questionText,
+          question.answerText || '',
           question.status,
           question.category || '',
         ]
-          .map((val) => `"${val}"`)
+          .map((val) => `"${val.replace(/"/g, '""')}"`)
           .join(',')
       );
     });
@@ -238,7 +244,7 @@ export class QuestionnaireExportService {
     const questions =
       options.includePending !== false
         ? questionnaire.questions
-        : questionnaire.questions.filter((q) => q.status === 'answered' || q.status === 'approved');
+        : questionnaire.questions.filter(isAnswered);
 
     const exportData = {
       metadata:
@@ -296,9 +302,7 @@ export class QuestionnaireExportService {
     summaryHeader.font = { bold: true };
 
     questionnaires.forEach((q) => {
-      const answeredCount = q.questions.filter(
-        (question) => question.status === 'answered' || question.status === 'approved'
-      ).length;
+      const answeredCount = q.questions.filter(isAnswered).length;
       summarySheet.addRow([
         q.title,
         q.requesterName,
@@ -342,11 +346,5 @@ export class QuestionnaireExportService {
     });
 
     return Buffer.from(await workbook.xlsx.writeBuffer());
-  }
-
-  // Escape CSV special characters
-  private escapeCsv(value: string): string {
-    if (!value) return '';
-    return value.replace(/"/g, '""').replace(/\n/g, ' ');
   }
 }

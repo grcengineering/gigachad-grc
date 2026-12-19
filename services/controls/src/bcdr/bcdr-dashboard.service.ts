@@ -5,6 +5,7 @@ import { BCDRPlansService } from './bcdr-plans.service';
 import { DRTestsService } from './dr-tests.service';
 import { RunbooksService } from './runbooks.service';
 import { RecoveryStrategiesService } from './recovery-strategies.service';
+import { serializeQueryResult } from './serialize-query-result';
 
 /**
  * Raw query result types for BC/DR dashboard
@@ -82,21 +83,6 @@ export class BCDRDashboardService {
     private readonly strategiesService: RecoveryStrategiesService
   ) {}
 
-  // Helper function to convert BigInt values to Numbers in an object
-  private convertBigIntToNumber(obj: unknown): unknown {
-    if (obj === null || obj === undefined) return obj;
-    if (typeof obj === 'bigint') return Number(obj);
-    if (Array.isArray(obj)) return obj.map((item) => this.convertBigIntToNumber(item));
-    if (typeof obj === 'object') {
-      const converted: Record<string, unknown> = {};
-      for (const key in obj) {
-        converted[key] = this.convertBigIntToNumber((obj as Record<string, unknown>)[key]);
-      }
-      return converted;
-    }
-    return obj;
-  }
-
   async getSummary(organizationId: string) {
     // Default empty stats for when queries fail (e.g., schema not fully migrated)
     const emptyProcessStats = {
@@ -161,18 +147,16 @@ export class BCDRDashboardService {
       }),
     ]);
 
-    return {
-      processes: this.convertBigIntToNumber(processStats),
-      plans: this.convertBigIntToNumber(planStats),
-      tests: this.convertBigIntToNumber(testStats),
-      runbooks: this.convertBigIntToNumber(runbookStats),
-      strategies: this.convertBigIntToNumber(strategyStats),
-      upcomingTests: this.convertBigIntToNumber(
-        Array.isArray(upcomingTests) ? upcomingTests.slice(0, 5) : []
-      ),
-      overdueItems: this.convertBigIntToNumber(overdueItems),
+    return serializeQueryResult({
+      processes: processStats,
+      plans: planStats,
+      tests: testStats,
+      runbooks: runbookStats,
+      strategies: strategyStats,
+      upcomingTests: Array.isArray(upcomingTests) ? upcomingTests.slice(0, 5) : [],
+      overdueItems,
       lastUpdated: new Date().toISOString(),
-    };
+    });
   }
 
   async getOverdueItems(organizationId: string) {

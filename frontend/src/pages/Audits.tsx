@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { auditsApi } from '@/lib/api';
+import { auditTypes as TYPE_OPTS, auditStatuses as STATUS_OPTS } from '@/lib/audits';
+import { formatDateOnly } from '@/lib/date';
 import { Plus, Search, ClipboardList } from 'lucide-react';
 import {
   Button,
@@ -49,22 +51,6 @@ const STATUS_VARIANT: Record<string, BadgeVariant> = {
   cancelled: 'neutral',
 };
 
-const STATUS_OPTS = [
-  { value: 'planning', label: 'Planning' },
-  { value: 'fieldwork', label: 'Fieldwork' },
-  { value: 'testing', label: 'Testing' },
-  { value: 'reporting', label: 'Reporting' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'cancelled', label: 'Cancelled' },
-];
-
-const TYPE_OPTS = [
-  { value: 'internal', label: 'Internal' },
-  { value: 'external', label: 'External' },
-  { value: 'surveillance', label: 'Surveillance' },
-  { value: 'certification', label: 'Certification' },
-];
-
 const TYPE_LABEL: Record<string, string> = Object.fromEntries(
   TYPE_OPTS.map((o) => [o.value, o.label])
 );
@@ -75,7 +61,12 @@ export default function Audits() {
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
 
-  const { data: audits = [], isLoading } = useQuery<Audit[]>({
+  const {
+    data: audits = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery<Audit[]>({
     queryKey: ['audits', statusFilter, typeFilter],
     queryFn: () =>
       auditsApi
@@ -164,7 +155,12 @@ export default function Audits() {
         />
       </FilterBar>
 
-      {isLoading ? (
+      {isError ? (
+        <EmptyState
+          title="Could not load audits"
+          action={<Button onClick={() => refetch()}>Retry</Button>}
+        />
+      ) : isLoading ? (
         <div className="space-y-3">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-32" />
@@ -205,10 +201,12 @@ export default function Audits() {
               className="hover:border-brand-500/50"
             >
               <CardBody density="comfy">
-                <div className="flex items-start justify-between mb-4 gap-4">
+                <div className="flex flex-col sm:flex-row items-start justify-between mb-4 gap-4">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-3 mb-1.5 flex-wrap">
-                      <h3 className="text-h3 text-surface-900">{audit.name}</h3>
+                      <h3 className="text-h3 text-surface-900 break-words max-w-full">
+                        {audit.name}
+                      </h3>
                       <span className="text-xs text-surface-500 font-mono">#{audit.auditId}</span>
                       <Badge variant={audit.isExternal ? 'info' : 'neutral'} size="sm">
                         {audit.isExternal ? 'External' : 'Internal'}
@@ -218,7 +216,7 @@ export default function Audits() {
                       <span>{TYPE_LABEL[audit.auditType] || audit.auditType}</span>
                       {audit.framework && <span>· {audit.framework}</span>}
                       {audit.plannedStartDate && (
-                        <span>· {new Date(audit.plannedStartDate).toLocaleDateString()}</span>
+                        <span>· {formatDateOnly(audit.plannedStartDate)}</span>
                       )}
                     </div>
                   </div>
@@ -231,7 +229,7 @@ export default function Audits() {
                   </Badge>
                 </div>
 
-                <div className="grid grid-cols-4 gap-4 pt-3 border-t border-surface-200">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-3 border-t border-surface-200">
                   <Stat label="Requests" value={audit._count.requests} />
                   <Stat label="Evidence" value={audit._count.evidence} />
                   <Stat label="Tests" value={audit._count.testResults} />

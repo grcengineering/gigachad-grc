@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import api from '@/lib/api';
+import { formatDateOnly } from '@/lib/date';
 import {
   Badge,
   Button,
@@ -108,10 +109,7 @@ const REQUEST_STATUS_LABEL: Record<string, string> = {
 };
 
 function formatDate(iso?: string) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return formatDateOnly(iso, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 function formatWindow(start?: string, end?: string) {

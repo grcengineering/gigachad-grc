@@ -7,6 +7,8 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ControlImplementationStatus, Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { implementationFields, requireActiveOwner } from './implementation-fields';
 import {
   CreateControlDto,
   UpdateControlDto,
@@ -24,6 +26,10 @@ import {
   safePropertySet,
   isSafePropertyName,
 } from '@gigachad-grc/shared';
+
+function visibleFramework(organizationId: string) {
+  return { deletedAt: null, OR: [{ organizationId }, { organizationId: null, isActive: true }] };
+}
 
 @Injectable()
 export class ControlsService {
@@ -64,17 +70,32 @@ export class ControlsService {
       });
     }
 
+    if (filters.frameworkId) {
+      whereConditions.push({
+        mappings: {
+          some: { frameworkId: filters.frameworkId, framework: visibleFramework(organizationId) },
+        },
+      });
+    }
+
     if (filters.status) {
       const statusArray = Array.isArray(filters.status) ? filters.status : [filters.status];
       if (statusArray.length > 0) {
-        whereConditions.push({
-          implementations: {
-            some: {
-              organizationId,
-              status: { in: statusArray as ControlImplementationStatus[] },
+        const matches: Prisma.ControlWhereInput[] = [
+          {
+            implementations: {
+              some: {
+                organizationId,
+                status: { in: statusArray as ControlImplementationStatus[] },
+              },
             },
           },
-        });
+        ];
+        // System controls without an implementation display as Not Started.
+        if (statusArray.includes('not_started')) {
+          matches.push({ implementations: { none: { organizationId } } });
+        }
+        whereConditions.push({ OR: matches });
       }
     }
 
@@ -94,11 +115,15 @@ export class ControlsService {
           isCustom: true,
           implementations: {
             where: { organizationId },
-            select: { status: true },
+            select: { id: true, status: true },
             take: 1,
           },
+          mappings: {
+            where: { framework: visibleFramework(organizationId) },
+            select: { framework: { select: { id: true, name: true } } },
+          },
           _count: {
-            select: { evidenceLinks: true },
+            select: { evidenceLinks: { where: { implementation: { organizationId } } } },
           },
         },
         ...getPrismaSkipTake(pagination),
@@ -107,14 +132,8 @@ export class ControlsService {
       this.prisma.control.count({ where }),
     ]);
 
-    // Transform to minimal response
-    // Type assertion needed because Prisma's select inference doesn't always work correctly
-    type ControlWithRelations = (typeof controls)[number] & {
-      implementations: { status: string }[];
-      _count: { evidenceLinks: number };
-    };
-    const lightControls = controls.map((control) => {
-      const c = control as ControlWithRelations;
+    const lightControls = controls.map((c) => {
+      const frameworks = new Map(c.mappings.map(({ framework }) => [framework.id, framework.name]));
       return {
         id: c.id,
         controlId: c.controlId,
@@ -122,6 +141,11 @@ export class ControlsService {
         category: c.category,
         isCustom: c.isCustom,
         status: c.implementations[0]?.status || 'not_started',
+        implementation: c.implementations[0] ?? null,
+        frameworkMappings: Array.from(frameworks, ([frameworkId, frameworkName]) => ({
+          frameworkId,
+          frameworkName,
+        })),
         evidenceCount: c._count.evidenceLinks,
       };
     });
@@ -281,6 +305,7 @@ export class ControlsService {
           },
         },
         mappings: {
+          where: { framework: visibleFramework(organizationId) },
           include: {
             framework: { select: { id: true, name: true, type: true } },
             requirement: { select: { id: true, reference: true, title: true } },
@@ -348,9 +373,28 @@ export class ControlsService {
       throw new ConflictException(`Control with ID ${dto.controlId} already exists`);
     }
 
-    // SECURITY: Explicit field mapping to prevent mass assignment vulnerabilities
+    await requireActiveOwner(this.prisma, organizationId, dto.implementation?.ownerId);
+    const requirementIds = dto.requirementIds ?? [];
+    const requirements = requirementIds.length
+      ? await this.prisma.frameworkRequirement.findMany({
+          where: {
+            id: { in: requirementIds },
+            isCategory: false,
+            framework: visibleFramework(organizationId),
+          },
+          select: { id: true, frameworkId: true, reference: true },
+        })
+      : [];
+    if (requirements.length !== requirementIds.length) {
+      throw new BadRequestException('Choose an available requirement for each framework.');
+    }
+
+    // Nested writes commit the control, implementation, mappings and history together.
+    const id = randomUUID();
+    const createdAt = new Date();
     const control = await this.prisma.control.create({
       data: {
+        id,
         controlId: dto.controlId,
         title: dto.title,
         description: dto.description,
@@ -361,19 +405,43 @@ export class ControlsService {
         organizationId,
         isCustom: true,
         tags: dto.tags || [],
+        implementations: {
+          create: {
+            organizationId,
+            ...implementationFields(dto.implementation ?? {}),
+            status: dto.status ?? ControlImplementationStatus.not_started,
+            createdBy: userId,
+            updatedBy: userId,
+          },
+        },
+        mappings: {
+          create: requirements.map(({ id: requirementId, frameworkId }) => {
+            const mapping = {
+              frameworkId,
+              requirementId,
+              mappingType: 'primary',
+              createdBy: userId,
+            };
+            return {
+              ...mapping,
+              createdAt,
+              history: {
+                create: {
+                  action: 'create',
+                  changedBy: userId,
+                  snapshot: {
+                    ...mapping,
+                    controlId: id,
+                    notes: null,
+                    createdAt: createdAt.toISOString(),
+                  },
+                },
+              },
+            };
+          }),
+        },
       },
-    });
-
-    // Create default implementation for org
-    await this.prisma.controlImplementation.create({
-      data: {
-        controlId: control.id,
-        organizationId,
-        status: ControlImplementationStatus.not_started,
-        testingFrequency: 'quarterly',
-        createdBy: userId,
-        updatedBy: userId,
-      },
+      include: { mappings: { select: { id: true, requirementId: true } } },
     });
 
     // Audit log
@@ -390,6 +458,18 @@ export class ControlsService {
       changes: { after: control },
     });
 
+    for (const mapping of control.mappings ?? []) {
+      const reference = requirements.find((r) => r.id === mapping.requirementId)?.reference;
+      await this.auditService.log({
+        organizationId,
+        userId,
+        action: 'mapping.created',
+        entityType: 'control_mapping',
+        entityId: mapping.id,
+        entityName: `${control.controlId} -> ${reference}`,
+        description: `Mapped control ${control.controlId} to requirement ${reference}`,
+      });
+    }
     return control;
   }
 
@@ -408,6 +488,11 @@ export class ControlsService {
       throw new ConflictException('Cannot modify controls from another organization');
     }
 
+    const edit = dto.implementation;
+    const current = edit && control.implementations.find((impl) => impl.id === edit.id);
+    if (edit && !current) throw new NotFoundException('Control implementation not found');
+    await requireActiveOwner(this.prisma, organizationId, edit?.ownerId);
+
     // SECURITY: Explicit field mapping to prevent mass assignment vulnerabilities
     const updatedControl = await this.prisma.control.update({
       where: { id },
@@ -419,7 +504,20 @@ export class ControlsService {
         guidance: dto.guidance,
         automationSupported: dto.automationSupported,
         tags: dto.tags || undefined,
+        ...(edit &&
+          current && {
+            implementations: {
+              update: {
+                where: { id: current.id, organizationId },
+                data: {
+                  ...implementationFields(edit, current.testingFrequency),
+                  updatedBy: userId,
+                },
+              },
+            },
+          }),
       },
+      include: { implementations: { where: { organizationId } } },
     });
 
     // Audit log
@@ -479,10 +577,10 @@ export class ControlsService {
     return { success: true };
   }
 
-  async getCategories() {
+  async getCategories(organizationId: string) {
     const categories = await this.prisma.control.groupBy({
       by: ['category'],
-      where: { deletedAt: null },
+      where: { deletedAt: null, OR: [{ organizationId: null }, { organizationId }] },
       _count: { category: true },
       orderBy: { category: 'asc' },
     });

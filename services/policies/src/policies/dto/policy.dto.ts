@@ -9,7 +9,11 @@ import {
   IsInt,
   Min,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, TransformFnParams, Type } from 'class-transformer';
+
+function repeatedField({ value }: TransformFnParams) {
+  return typeof value === 'string' ? [value] : value;
+}
 
 export enum PolicyStatus {
   DRAFT = 'draft',
@@ -67,12 +71,14 @@ export class UploadPolicyDto {
   nextReviewDate?: string;
 
   @ApiPropertyOptional({ type: [String] })
+  @Transform(repeatedField)
   @IsArray()
   @IsString({ each: true })
   @IsOptional()
   tags?: string[];
 
   @ApiPropertyOptional({ type: [String] })
+  @Transform(repeatedField)
   @IsArray()
   @IsUUID('4', { each: true })
   @IsOptional()
@@ -100,15 +106,15 @@ export class UpdatePolicyDto {
   @IsOptional()
   ownerId?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   @IsDateString()
   @IsOptional()
-  effectiveDate?: string;
+  effectiveDate?: string | null;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   @IsDateString()
   @IsOptional()
-  nextReviewDate?: string;
+  nextReviewDate?: string | null;
 
   @ApiPropertyOptional({ type: [String] })
   @IsArray()
@@ -135,12 +141,16 @@ export class PolicyFilterDto {
   search?: string;
 
   @ApiPropertyOptional({ enum: PolicyStatus, isArray: true })
+  @Transform(repeatedField)
   @IsArray()
+  @IsEnum(PolicyStatus, { each: true })
   @IsOptional()
   status?: PolicyStatus[];
 
   @ApiPropertyOptional({ enum: PolicyCategory, isArray: true })
+  @Transform(repeatedField)
   @IsArray()
+  @IsEnum(PolicyCategory, { each: true })
   @IsOptional()
   category?: PolicyCategory[];
 
@@ -158,4 +168,3 @@ export class PolicyFilterDto {
   @IsOptional()
   limit?: number;
 }
-

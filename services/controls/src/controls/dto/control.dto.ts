@@ -10,11 +10,16 @@ import {
   Min,
   Max,
   IsNumber,
+  IsObject,
+  ArrayUnique,
+  ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
+import { ImplementationDetailsDto, ImplementationStatus } from './implementation.dto';
 
 export enum ControlCategory {
   ACCESS_CONTROL = 'access_control',
+  ASSET_MANAGEMENT = 'asset_management',
   DATA_PROTECTION = 'data_protection',
   NETWORK_SECURITY = 'network_security',
   INCIDENT_RESPONSE = 'incident_response',
@@ -29,6 +34,26 @@ export enum ControlCategory {
 }
 
 export class CreateControlDto {
+  @ApiPropertyOptional({ enum: ImplementationStatus })
+  @IsOptional()
+  @IsEnum(ImplementationStatus)
+  status?: ImplementationStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ImplementationDetailsDto)
+  implementation?: ImplementationDetailsDto;
+
+  @ApiPropertyOptional({ type: [String], description: 'Requirements to map to this control' })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  requirementIds?: string[];
+
   @ApiProperty({ example: 'AC-001', description: 'Unique control identifier' })
   @IsString()
   @IsNotEmpty()
@@ -75,7 +100,21 @@ export class CreateControlDto {
   automationSupported?: boolean;
 }
 
+export class ControlImplementationEditDto extends ImplementationDetailsDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  id: string;
+}
+
 export class UpdateControlDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ControlImplementationEditDto)
+  implementation?: ControlImplementationEditDto;
+
   @ApiPropertyOptional({ example: 'Access Control Policy' })
   @IsOptional()
   @IsString()
@@ -120,7 +159,9 @@ export class UpdateControlDto {
 export class ControlFilterDto {
   @ApiPropertyOptional({ enum: ControlCategory, isArray: true })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? [value] : value))
   @IsArray()
+  @IsString({ each: true })
   category?: ControlCategory[];
 
   @ApiPropertyOptional({ type: [String] })
@@ -144,6 +185,7 @@ export class ControlFilterDto {
     enum: ['implemented', 'in_progress', 'not_started', 'not_applicable'],
   })
   @IsOptional()
+  @IsEnum(ImplementationStatus, { each: true })
   status?: string | string[];
 
   @ApiPropertyOptional({ default: false })

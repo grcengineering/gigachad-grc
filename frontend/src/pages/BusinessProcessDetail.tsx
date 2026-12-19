@@ -1,7 +1,14 @@
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Edit2, Link as LinkIcon, Shield, AlertTriangle, Users } from 'lucide-react';
+import { ArrowLeft, Edit2, Shield, AlertTriangle, Users } from 'lucide-react';
 import api from '@/lib/api';
+import BCDRDeleteButton from './BCDRDeleteButton';
+import {
+  ProcessDependencies,
+  VendorDependencies,
+  type ProcessDependency,
+} from './BCDRDependencies';
+import { IMPACT_FIELDS } from './bcdr';
 import {
   Badge,
   Button,
@@ -13,14 +20,6 @@ import {
   Tabs,
   type BadgeVariant,
 } from '@/components/ui';
-
-interface ProcessDependency {
-  id: string;
-  dependent_process_id?: string;
-  dependent_process_name?: string;
-  name?: string;
-  dependency_type?: string;
-}
 
 interface ProcessAsset {
   id: string;
@@ -69,6 +68,10 @@ interface BusinessProcessDetailData {
   owner_name?: string;
   owner_email?: string;
   impact_description?: string;
+  financial_impact?: string;
+  operational_impact?: string;
+  reputational_impact?: string;
+  regulatory_impact?: string;
   recovery_priority?: number;
   minimum_staff_required?: number;
   alternate_site_required?: boolean;
@@ -79,9 +82,11 @@ interface BusinessProcessDetailData {
   created_at?: string;
   updated_at?: string;
   dependencies?: ProcessDependency[];
+  dependents?: ProcessDependency[];
   assets?: ProcessAsset[];
   recovery_strategies?: RecoveryStrategy[];
   linked_risks?: LinkedRisk[];
+  risks?: LinkedRisk[];
   stakeholders?: Stakeholder[];
   bcdr_plans?: Array<{ id: string; plan_id?: string; title: string; status?: string }>;
 }
@@ -140,7 +145,7 @@ export default function BusinessProcessDetail() {
   const navigate = useNavigate();
 
   const { data: process, isLoading } = useQuery<BusinessProcessDetailData>({
-    queryKey: ['business-process', id],
+    queryKey: ['bcdr', 'business-process', id],
     queryFn: async () => {
       const res = await api.get(`/api/bcdr/processes/${id}`);
       return res.data;
@@ -177,7 +182,7 @@ export default function BusinessProcessDetail() {
 
   const dependencies = process.dependencies ?? [];
   const strategies = process.recovery_strategies ?? [];
-  const risks = process.linked_risks ?? [];
+  const risks = process.linked_risks ?? process.risks ?? [];
   const stakeholders = process.stakeholders ?? [];
 
   const overviewTab = (
@@ -196,7 +201,7 @@ export default function BusinessProcessDetail() {
       <Card>
         <CardBody>
           <h3 className="text-h3 text-surface-900 mb-3">Recovery Objectives</h3>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <p className="text-xs text-surface-500 uppercase tracking-wider">RTO</p>
               <p className="text-h1 text-surface-900 mt-1 tabular-nums">
@@ -236,94 +241,93 @@ export default function BusinessProcessDetail() {
         </Card>
       )}
 
-      <Card>
-        <CardBody>
-          <h3 className="text-h3 text-surface-900 mb-3">Continuity Details</h3>
-          <div className="grid grid-cols-2 gap-6">
-            <div>
-              <p className="text-xs text-surface-500 uppercase tracking-wider">Recovery Priority</p>
-              <p className="mt-1 text-body text-surface-900">{process.recovery_priority ?? '—'}</p>
+      {(process.recovery_priority != null ||
+        process.minimum_staff_required != null ||
+        process.alternate_site_required != null ||
+        process.manual_workaround_available != null ||
+        process.workaround_description) && (
+        <Card>
+          <CardBody>
+            <h3 className="text-h3 text-surface-900 mb-3">Continuity Details</h3>
+            <div className="grid grid-cols-2 gap-6">
+              <div>
+                <p className="text-xs text-surface-500 uppercase tracking-wider">
+                  Recovery Priority
+                </p>
+                <p className="mt-1 text-body text-surface-900">
+                  {process.recovery_priority ?? '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-surface-500 uppercase tracking-wider">
+                  Minimum Staff Required
+                </p>
+                <p className="mt-1 text-body text-surface-900">
+                  {process.minimum_staff_required ?? '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-surface-500 uppercase tracking-wider">
+                  Alternate Site Required
+                </p>
+                <p className="mt-1 text-body text-surface-900">
+                  {process.alternate_site_required == null
+                    ? '—'
+                    : process.alternate_site_required
+                      ? 'Yes'
+                      : 'No'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-surface-500 uppercase tracking-wider">
+                  Manual Workaround
+                </p>
+                <p className="mt-1 text-body text-surface-900">
+                  {process.manual_workaround_available == null
+                    ? '—'
+                    : process.manual_workaround_available
+                      ? 'Available'
+                      : 'Unavailable'}
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-xs text-surface-500 uppercase tracking-wider">
-                Minimum Staff Required
-              </p>
-              <p className="mt-1 text-body text-surface-900">
-                {process.minimum_staff_required ?? '—'}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-surface-500 uppercase tracking-wider">
-                Alternate Site Required
-              </p>
-              <p className="mt-1 text-body text-surface-900">
-                {process.alternate_site_required ? 'Yes' : 'No'}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-surface-500 uppercase tracking-wider">Manual Workaround</p>
-              <p className="mt-1 text-body text-surface-900">
-                {process.manual_workaround_available ? 'Available' : 'Unavailable'}
-              </p>
-            </div>
-          </div>
-          {process.workaround_description && (
-            <div className="mt-4 pt-4 border-t border-surface-200">
-              <p className="text-xs text-surface-500 uppercase tracking-wider mb-1">
-                Workaround Description
-              </p>
-              <p className="text-body text-surface-800 whitespace-pre-wrap">
-                {process.workaround_description}
-              </p>
-            </div>
-          )}
-        </CardBody>
-      </Card>
+            {process.workaround_description && (
+              <div className="mt-4 pt-4 border-t border-surface-200">
+                <p className="text-xs text-surface-500 uppercase tracking-wider mb-1">
+                  Workaround Description
+                </p>
+                <p className="text-body text-surface-800 whitespace-pre-wrap">
+                  {process.workaround_description}
+                </p>
+              </div>
+            )}
+          </CardBody>
+        </Card>
+      )}
     </div>
   );
 
-  const dependenciesTab = (
-    <div className="space-y-2">
-      {dependencies.length === 0 ? (
-        <Card>
-          <CardBody>
-            <EmptyState
-              icon={<LinkIcon className="h-8 w-8" />}
-              title="No dependencies"
-              description="This process has no recorded dependencies."
-              size="sm"
-            />
-          </CardBody>
-        </Card>
-      ) : (
-        dependencies.map((d) => {
-          const name = d.dependent_process_name || d.name || 'Dependency';
-          const linkId = d.dependent_process_id;
-          const content = (
-            <Card key={d.id} interactive={!!linkId}>
-              <CardBody>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <LinkIcon className="h-4 w-4 text-surface-500" />
-                    <span className="text-body text-surface-900">{name}</span>
-                  </div>
-                  {d.dependency_type && (
-                    <Badge variant="neutral">{humanize(d.dependency_type)}</Badge>
-                  )}
-                </div>
-              </CardBody>
-            </Card>
-          );
-          return linkId ? (
-            <Link key={d.id} to={`/bcdr/processes/${linkId}`} className="block">
-              {content}
-            </Link>
-          ) : (
-            content
-          );
-        })
-      )}
-    </div>
+  const impactTab = (
+    <Card>
+      <CardBody>
+        <h3 className="text-h3 mb-3">Business impact analysis</h3>
+        <dl className="grid gap-4 sm:grid-cols-2">
+          {IMPACT_FIELDS.map(([, field, label]) => (
+            <div key={field}>
+              <dt className="text-small text-surface-600">{label} impact</dt>
+              <dd className="capitalize">{process[field] ?? 'Not assessed'}</dd>
+            </div>
+          ))}
+        </dl>
+        <Button
+          className="mt-4"
+          variant="outline"
+          onClick={() => navigate(`/bcdr/processes/${process.id}/edit`)}
+        >
+          Edit impact ratings
+        </Button>
+      </CardBody>
+    </Card>
   );
 
   const strategiesTab = (
@@ -465,14 +469,17 @@ export default function BusinessProcessDetail() {
         meta={<Badge variant={tierVariant}>{tierLabel}</Badge>}
         description={process.department || undefined}
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<Edit2 className="h-4 w-4" />}
-            onClick={() => navigate(`/bcdr/processes/${process.id}/edit`)}
-          >
-            Edit
-          </Button>
+          <>
+            <BCDRDeleteButton kind="processes" id={process.id} name={process.name} />
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Edit2 className="h-4 w-4" />}
+              onClick={() => navigate(`/bcdr/processes/${process.id}/edit`)}
+            >
+              Edit
+            </Button>
+          </>
         }
       />
 
@@ -515,8 +522,11 @@ export default function BusinessProcessDetail() {
       </Card>
 
       <Tabs
+        key={process.id}
+        className="flex-wrap"
         tabs={[
           { label: 'Overview', content: overviewTab },
+          { label: 'Impact Analysis', content: impactTab },
           {
             label: (
               <span className="inline-flex items-center gap-2">
@@ -528,8 +538,15 @@ export default function BusinessProcessDetail() {
                 )}
               </span>
             ),
-            content: dependenciesTab,
+            content: (
+              <ProcessDependencies
+                processId={process.id}
+                dependencies={dependencies}
+                dependents={process.dependents ?? []}
+              />
+            ),
           },
+          { label: 'Vendor Dependencies', content: <VendorDependencies processId={process.id} /> },
           { label: 'Recovery Strategy', content: strategiesTab },
           {
             label: (

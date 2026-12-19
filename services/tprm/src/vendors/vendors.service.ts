@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { TprmConfigService } from '../config/tprm-config.service';
@@ -50,6 +50,14 @@ function toVendorRiskScore(value: string | undefined): VendorRiskScore | undefin
   return VALID_RISK_SCORES.includes(value as VendorRiskScore)
     ? (value as VendorRiskScore)
     : undefined;
+}
+
+function accessFields(access: CreateVendorDto['dataAccess']) {
+  if (!access) return {};
+  return {
+    hasDataAccess: access !== 'none',
+    dataClassification: access === 'none' ? null : access,
+  };
 }
 
 // ============================================
@@ -216,6 +224,13 @@ export class VendorsService {
   }
 
   async create(createVendorDto: CreateVendorDto, userId: string, organizationId: string) {
+    const { contractStart, contractEnd } = createVendorDto;
+    if (Boolean(contractStart) !== Boolean(contractEnd)) {
+      throw new BadRequestException('Provide both contract dates or leave both blank.');
+    }
+    if (contractStart && contractEnd && new Date(contractEnd) < new Date(contractStart)) {
+      throw new BadRequestException('Contract end must be on or after contract start.');
+    }
     // Auto-generate vendorId if not provided
     const vendorId = createVendorDto.vendorId || (await this.generateVendorId());
 
@@ -235,11 +250,28 @@ export class VendorsService {
       data: {
         organizationId,
         vendorId,
-        name: createVendorDto.name,
+        name: createVendorDto.name.trim(),
         legalName: createVendorDto.legalName,
         category,
         tier,
         status,
+        inherentRiskScore: createVendorDto.inherentRiskScore,
+        ...accessFields(createVendorDto.dataAccess),
+        // A nested write keeps both records atomic if the draft cannot be saved.
+        contracts:
+          contractStart && contractEnd
+            ? {
+                create: {
+                  organizationId,
+                  createdBy: userId,
+                  title: `${createVendorDto.name.trim()} — Initial contract`,
+                  status: 'draft',
+                  contractType: 'other',
+                  startDate: new Date(contractStart),
+                  endDate: new Date(contractEnd),
+                },
+              }
+            : undefined,
         description: createVendorDto.description,
         website: createVendorDto.website,
         primaryContact: createVendorDto.primaryContact,
@@ -366,8 +398,15 @@ export class VendorsService {
     // SECURITY: Verify vendor belongs to user's organization before updating
     const currentVendor = await this.findOne(id, organizationId);
 
-    const { organizationId: _organizationId, category, tier, status, ...restDto } = updateVendorDto;
-    const updateData: Prisma.VendorUpdateInput = { ...restDto };
+    const {
+      organizationId: _organizationId,
+      category,
+      tier,
+      status,
+      dataAccess,
+      ...restDto
+    } = updateVendorDto;
+    const updateData: Prisma.VendorUpdateInput = { ...restDto, ...accessFields(dataAccess) };
 
     if (category) {
       updateData.category = toVendorCategory(category);

@@ -99,8 +99,8 @@ export default function Runbooks() {
     setPage(1);
   }, [debouncedSearch, statusFilter, categoryFilter]);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['runbooks', debouncedSearch, statusFilter, categoryFilter, page],
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['bcdr', 'runbooks', debouncedSearch, statusFilter, categoryFilter, page],
     queryFn: async () => {
       const params: Record<string, string | number> = { page, limit: PAGE_SIZE };
       if (debouncedSearch) params.search = debouncedSearch;
@@ -112,7 +112,7 @@ export default function Runbooks() {
   });
 
   const { data: stats } = useQuery<RunbookStats>({
-    queryKey: ['runbooks', 'stats'],
+    queryKey: ['bcdr', 'runbooks', 'stats'],
     queryFn: async () => {
       const res = await api.get('/api/bcdr/runbooks/stats');
       return res.data;
@@ -315,30 +315,36 @@ export default function Runbooks() {
         getRowId={(r) => r.id}
         onRowClick={(r) => navigate(`/bcdr/runbooks/${r.id}`)}
         emptyState={
-          <EmptyState
-            icon={<BookOpen className="h-8 w-8" />}
-            title="No runbooks found"
-            description={
-              activeFilters.length
-                ? 'Try clearing your filters to see all runbooks.'
-                : 'Create your first runbook to start documenting recovery procedures.'
-            }
-            action={
-              activeFilters.length ? (
-                <Button variant="outline" size="sm" onClick={clearAll}>
-                  Clear filters
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  leftIcon={<Plus className="h-4 w-4" />}
-                  onClick={() => navigate('/bcdr/runbooks/new')}
-                >
-                  Create Runbook
-                </Button>
-              )
-            }
-          />
+          isError ? (
+            <p role="alert" className="p-4">
+              Unable to load runbooks. Try again or clear your filters.
+            </p>
+          ) : (
+            <EmptyState
+              icon={<BookOpen className="h-8 w-8" />}
+              title="No runbooks found"
+              description={
+                activeFilters.length
+                  ? 'Try clearing your filters to see all runbooks.'
+                  : 'Create your first runbook to start documenting recovery procedures.'
+              }
+              action={
+                activeFilters.length ? (
+                  <Button variant="outline" size="sm" onClick={clearAll}>
+                    Clear filters
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    leftIcon={<Plus className="h-4 w-4" />}
+                    onClick={() => navigate('/bcdr/runbooks/new')}
+                  >
+                    Create Runbook
+                  </Button>
+                )
+              }
+            />
+          )
         }
       />
 

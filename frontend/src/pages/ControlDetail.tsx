@@ -3,6 +3,7 @@ import { useParams, Link, useLocation } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { controlsApi, implementationsApi, usersApi, evidenceApi, policiesApi } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
+import { controlsReturnPath, FREQUENCY_OPTIONS } from '@/components/controls/control-form';
 import toast from 'react-hot-toast';
 import CommentsPanel from '@/components/CommentsPanel';
 import TasksPanel from '@/components/TasksPanel';
@@ -57,14 +58,6 @@ const STATUS_OPTIONS = [
   { value: 'not_applicable', label: 'Not Applicable' },
 ];
 
-const FREQUENCY_OPTIONS = [
-  { value: 'weekly', label: 'Weekly' },
-  { value: 'monthly', label: 'Monthly' },
-  { value: 'quarterly', label: 'Quarterly' },
-  { value: 'semi_annually', label: 'Semi-Annually' },
-  { value: 'annually', label: 'Annually' },
-];
-
 export default function ControlDetail() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
@@ -86,7 +79,7 @@ export default function ControlDetail() {
   });
 
   // Store the referrer URL to go back to with search params preserved
-  const backUrl = location.state?.from || '/controls';
+  const backUrl = controlsReturnPath(location.state?.from);
 
   const { data: control, isLoading } = useQuery({
     queryKey: ['control', id],
@@ -113,26 +106,22 @@ export default function ControlDetail() {
   });
 
   const updateControlMutation = useMutation({
-    mutationFn: (data: any) => controlsApi.update(id!, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['control', id] });
-      queryClient.invalidateQueries({ queryKey: ['controls'] });
+    mutationFn: (data: Record<string, unknown>) =>
+      control.organizationId
+        ? controlsApi.update(id!, data)
+        : implementationsApi.update(control.implementation.id, data),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['control', id] }),
+        queryClient.invalidateQueries({ queryKey: ['controls'] }),
+        queryClient.invalidateQueries({ queryKey: ['requirement-mappings'] }),
+        queryClient.invalidateQueries({ queryKey: ['reports', 'mapping-gaps'] }),
+      ]);
+      setIsEditing(false);
       toast.success('Control updated');
     },
     onError: () => {
       toast.error('Failed to update control');
-    },
-  });
-
-  const updateImplementationMutation = useMutation({
-    mutationFn: (data: any) => implementationsApi.update(control.implementation.id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['control', id] });
-      queryClient.invalidateQueries({ queryKey: ['controls'] });
-      toast.success('Implementation updated');
-    },
-    onError: () => {
-      toast.error('Failed to update implementation');
     },
   });
 
@@ -179,33 +168,37 @@ export default function ControlDetail() {
     setIsEditing(true);
   };
 
-  const handleSave = async () => {
-    // Update control
-    await updateControlMutation.mutateAsync({
-      title: editForm.title,
+  const handleSave = () => {
+    const score = implForm.effectivenessScore === '' ? null : Number(implForm.effectivenessScore);
+    if (!editForm.title.trim()) return toast.error('Title is required.');
+    if (score !== null && (!Number.isInteger(score) || score < 0 || score > 100)) {
+      return toast.error('Enter a whole number from 0 to 100.');
+    }
+    const implementation = {
+      ownerId: implForm.ownerId || null,
+      testingFrequency: implForm.testingFrequency,
+      effectivenessScore: score,
+      implementationNotes: implForm.implementationNotes || null,
+    };
+    // System definitions are read-only; only their local implementation is editable.
+    if (!control.organizationId) {
+      updateControlMutation.mutate(implementation);
+      return;
+    }
+    updateControlMutation.mutate({
+      title: editForm.title.trim(),
       description: editForm.description,
-      guidance: editForm.guidance || undefined,
+      guidance: editForm.guidance,
       tags: editForm.tags
         ? editForm.tags
             .split(',')
             .map((t) => t.trim())
             .filter(Boolean)
         : [],
+      implementation: control.implementation
+        ? { id: control.implementation.id, ...implementation }
+        : undefined,
     });
-
-    // Update implementation
-    if (control.implementation) {
-      await updateImplementationMutation.mutateAsync({
-        ownerId: implForm.ownerId || null,
-        testingFrequency: implForm.testingFrequency,
-        effectivenessScore: implForm.effectivenessScore
-          ? parseInt(implForm.effectivenessScore)
-          : null,
-        implementationNotes: implForm.implementationNotes || null,
-      });
-    }
-
-    setIsEditing(false);
   };
 
   if (isLoading) {
@@ -292,7 +285,7 @@ export default function ControlDetail() {
               </div>
             )}
           </div>
-          <div className="flex items-start gap-2 shrink-0">
+          <div className="flex flex-wrap items-start gap-2 shrink-0">
             {implementation && hasPermission('controls:update') && (
               <Select
                 size="sm"
@@ -303,7 +296,7 @@ export default function ControlDetail() {
                 options={STATUS_OPTIONS}
               />
             )}
-            {hasPermission('controls:update') && (
+            {(control.organizationId || implementation) && hasPermission('controls:update') && (
               <Button
                 variant="outline"
                 size="sm"
@@ -320,68 +313,84 @@ export default function ControlDetail() {
       {/* Edit Modal */}
       <Dialog
         open={isEditing}
-        onClose={() => setIsEditing(false)}
+        onClose={() => !updateControlMutation.isPending && setIsEditing(false)}
         title="Edit Control"
         size="xl"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setIsEditing(false)}>
+            <Button
+              variant="secondary"
+              disabled={updateControlMutation.isPending}
+              onClick={() => setIsEditing(false)}
+            >
               Cancel
             </Button>
             <Button
               variant="primary"
               onClick={handleSave}
-              disabled={updateControlMutation.isPending || updateImplementationMutation.isPending}
+              disabled={updateControlMutation.isPending}
             >
-              {updateControlMutation.isPending || updateImplementationMutation.isPending
-                ? 'Saving...'
-                : 'Save Changes'}
+              {updateControlMutation.isPending ? 'Saving...' : 'Save Changes'}
             </Button>
           </>
         }
       >
         <div className="space-y-6">
           {/* Control Details Section */}
-          <div>
-            <h3 className="text-sm font-semibold text-surface-700 mb-3 uppercase tracking-wide">
-              Control Details
-            </h3>
-            <div className="space-y-4">
-              <div>
-                <label className="label mb-1">Title</label>
-                <Input
-                  type="text"
-                  value={editForm.title}
-                  onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="label mb-1">Description</label>
-                <Textarea
-                  value={editForm.description}
-                  onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-                  rows={3}
-                />
-              </div>
-              <div>
-                <label className="label mb-1">Tags (comma-separated)</label>
-                <Input
-                  type="text"
-                  value={editForm.tags}
-                  onChange={(e) => setEditForm({ ...editForm, tags: e.target.value })}
-                  placeholder="e.g., authentication, encryption, monitoring"
-                />
-              </div>
-              <div>
-                <label className="label mb-1">Implementation Guidance</label>
-                <Textarea
-                  value={editForm.guidance}
-                  onChange={(e) => setEditForm({ ...editForm, guidance: e.target.value })}
-                  rows={3}
-                />
+          {control.organizationId && (
+            <div>
+              <h3 className="text-sm font-semibold text-surface-700 mb-3 uppercase tracking-wide">
+                Control Details
+              </h3>
+              <div className="space-y-4">
+                <div>
+                  <label htmlFor="edit-control-title" className="label mb-1">
+                    Title
+                  </label>
+                  <Input
+                    id="edit-control-title"
+                    type="text"
+                    value={editForm.title}
+                    onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-control-description" className="label mb-1">
+                    Description
+                  </label>
+                  <Textarea
+                    id="edit-control-description"
+                    value={editForm.description}
+                    onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+                    rows={3}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-control-tags" className="label mb-1">
+                    Tags (comma-separated)
+                  </label>
+                  <Input
+                    id="edit-control-tags"
+                    type="text"
+                    value={editForm.tags}
+                    onChange={(e) => setEditForm({ ...editForm, tags: e.target.value })}
+                    placeholder="e.g., authentication, encryption, monitoring"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-control-guidance" className="label mb-1">
+                    Implementation Guidance
+                  </label>
+                  <Textarea
+                    id="edit-control-guidance"
+                    value={editForm.guidance}
+                    onChange={(e) => setEditForm({ ...editForm, guidance: e.target.value })}
+                    rows={3}
+                  />
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Implementation Details Section */}
           {control.implementation && (
@@ -391,8 +400,11 @@ export default function ControlDetail() {
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="label mb-1">Owner</label>
+                  <label htmlFor="edit-control-owner" className="label mb-1">
+                    Owner
+                  </label>
                   <Select
+                    id="edit-control-owner"
                     value={implForm.ownerId}
                     onChange={(v) => setImplForm({ ...implForm, ownerId: v })}
                     options={[
@@ -405,16 +417,22 @@ export default function ControlDetail() {
                   />
                 </div>
                 <div>
-                  <label className="label mb-1">Testing Frequency</label>
+                  <label htmlFor="edit-control-frequency" className="label mb-1">
+                    Testing Frequency
+                  </label>
                   <Select
+                    id="edit-control-frequency"
                     value={implForm.testingFrequency}
                     onChange={(v) => setImplForm({ ...implForm, testingFrequency: v })}
                     options={FREQUENCY_OPTIONS}
                   />
                 </div>
                 <div>
-                  <label className="label mb-1">Effectiveness Score (0-100)</label>
+                  <label htmlFor="edit-control-score" className="label mb-1">
+                    Effectiveness Score (0-100)
+                  </label>
                   <Input
+                    id="edit-control-score"
                     type="number"
                     min="0"
                     max="100"
@@ -429,8 +447,11 @@ export default function ControlDetail() {
                   </p>
                 </div>
                 <div className="md:col-span-2">
-                  <label className="label mb-1">Implementation Notes</label>
+                  <label htmlFor="edit-control-notes" className="label mb-1">
+                    Implementation Notes
+                  </label>
                   <Textarea
+                    id="edit-control-notes"
                     value={implForm.implementationNotes}
                     onChange={(e) =>
                       setImplForm({ ...implForm, implementationNotes: e.target.value })
@@ -770,9 +791,11 @@ export default function ControlDetail() {
         <div className="card p-6">
           <CommentsPanel entityType="control" entityId={id!} />
         </div>
-        <div className="card p-6">
-          <TasksPanel entityType="control" entityId={id!} />
-        </div>
+        {implementation && (
+          <div className="card p-6">
+            <TasksPanel key={implementation.id} entityType="control" entityId={implementation.id} />
+          </div>
+        )}
       </div>
 
       {/* Link Policy Modal */}

@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { policiesApi, controlsApi } from '@/lib/api';
+import { authenticatedFetch, policiesApi, controlsApi } from '@/lib/api';
+import { dateInputValue, formatDateOnly } from '@/lib/date';
+import { saveBlob } from '@/lib/download';
+import { DocumentMediaPreview } from '@/components/DocumentMediaPreview';
+import { DocumentTextPreview } from '@/components/DocumentTextPreview';
 import { useAuth } from '@/contexts/AuthContext';
 import toast from 'react-hot-toast';
 import {
@@ -58,7 +62,12 @@ export default function PolicyDetail() {
   });
   const [statusChangeNotes, setStatusChangeNotes] = useState('');
 
-  const { data: policy, isLoading } = useQuery({
+  const {
+    data: policy,
+    isLoading,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ['policy', id],
     queryFn: () => policiesApi.get(id!).then((res) => res.data),
     enabled: !!id,
@@ -103,10 +112,13 @@ export default function PolicyDetail() {
 
   const handleDownload = async () => {
     try {
-      const { data } = await policiesApi.getDownloadUrl(id!);
-      window.open(data.url, '_blank');
+      const response = await authenticatedFetch(policiesApi.getPreviewUrl(id!));
+      if (!response.ok || response.headers.get('content-type')?.includes('text/html')) {
+        throw new Error('Policy file unavailable');
+      }
+      saveBlob(await response.blob(), policy.filename);
     } catch {
-      toast.error('Failed to get download URL');
+      toast.error('Failed to download policy');
     }
   };
 
@@ -118,10 +130,17 @@ export default function PolicyDetail() {
     );
   }
 
-  if (!policy) {
+  if (!policy || error) {
+    const missing = (error as { response?: { status?: number } } | null)?.response?.status === 404;
     return (
-      <div className="text-center py-12">
-        <p className="text-surface-600">Policy not found</p>
+      <div className="text-center py-12 space-y-4">
+        <p role="alert" className="text-surface-600">
+          {missing ? 'Policy not found' : "Couldn't load policy"}
+        </p>
+        {!missing && <Button onClick={() => refetch()}>Try again</Button>}
+        <Link to="/policies" className="block text-brand-700">
+          Back to Policies
+        </Link>
       </div>
     );
   }
@@ -130,7 +149,7 @@ export default function PolicyDetail() {
   const canEdit = hasPermission('policies:write');
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6 animate-fade-in [overflow-wrap:anywhere]">
       {/* Header */}
       <div>
         <Link
@@ -140,15 +159,15 @@ export default function PolicyDetail() {
           <ArrowLeftIcon className="w-4 h-4 mr-1" />
           Back to Policies
         </Link>
-        <div className="flex items-start justify-between">
-          <div className="flex items-start gap-4">
-            <div className="p-3 bg-surface-100 rounded-xl">
+        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+          <div className="flex min-w-0 items-start gap-4">
+            <div className="shrink-0 p-3 bg-surface-100 rounded-xl">
               <DocumentTextIcon className="w-8 h-8 text-brand-700" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h1 className="text-2xl font-bold text-surface-900">{policy.title}</h1>
               <p className="text-surface-600 mt-1">{policy.description || 'No description'}</p>
-              <div className="flex items-center gap-3 mt-3">
+              <div className="flex flex-wrap items-center gap-3 mt-3">
                 <Badge variant={statusConfig.variant}>{statusConfig.label}</Badge>
                 <span className="text-surface-500">•</span>
                 <span className="font-mono text-surface-600">v{policy.version}</span>
@@ -159,7 +178,7 @@ export default function PolicyDetail() {
               </div>
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2 md:shrink-0">
             <Button
               variant="outline"
               onClick={handleDownload}
@@ -191,22 +210,34 @@ export default function PolicyDetail() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className="min-w-0 lg:col-span-2 space-y-6">
           {/* Preview */}
           <div className="card p-6">
             <h2 className="text-lg font-semibold text-surface-900 mb-4">Preview</h2>
-            <div className="border border-surface-200 rounded-lg overflow-hidden bg-surface-50">
+            <div
+              key={policy.version}
+              className="border border-surface-200 rounded-lg overflow-hidden bg-surface-50"
+            >
               {policy.mimeType === 'application/pdf' ? (
-                <iframe
-                  src={policiesApi.getPreviewUrl(id!)}
+                <DocumentMediaPreview
+                  kind="pdf"
+                  url={policiesApi.getPreviewUrl(id!)}
+                  version={policy.version}
                   className="w-full h-[800px]"
                   title={policy.title}
                 />
               ) : policy.mimeType?.startsWith('image/') ? (
-                <img
-                  src={policiesApi.getPreviewUrl(id!)}
-                  alt={policy.title}
+                <DocumentMediaPreview
+                  kind="image"
+                  url={policiesApi.getPreviewUrl(id!)}
+                  version={policy.version}
+                  title={policy.title}
                   className="max-w-full h-auto mx-auto"
+                />
+              ) : policy.mimeType?.startsWith('text/') ? (
+                <DocumentTextPreview
+                  url={policiesApi.getPreviewUrl(id!)}
+                  version={policy.version}
                 />
               ) : (
                 <div className="flex flex-col items-center justify-center py-16 text-surface-500">
@@ -230,18 +261,20 @@ export default function PolicyDetail() {
             <h2 className="text-lg font-semibold text-surface-900 mb-4">Version History</h2>
             {policy.versions?.length > 0 ? (
               <div className="space-y-3">
-                {policy.versions.map((version: any, index: number) => (
+                {policy.versions.map((version: any) => (
                   <div
                     key={version.id}
                     className={clsx(
                       'flex items-center justify-between p-3 rounded-lg',
-                      index === 0 ? 'bg-brand-500/10 border border-brand-500/30' : 'bg-surface-100'
+                      version.version === policy.version
+                        ? 'bg-brand-500/10 border border-brand-500/30'
+                        : 'bg-surface-100'
                     )}
                   >
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-surface-800">v{version.version}</span>
-                        {index === 0 && (
+                        {version.version === policy.version && (
                           <Badge variant="info" size="sm">
                             Current
                           </Badge>
@@ -329,7 +362,7 @@ export default function PolicyDetail() {
 
           {/* Linked Controls (Policy as Evidence) */}
           <div className="card p-6">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h2 className="text-lg font-semibold text-surface-900">Linked Controls</h2>
               {canEdit && (
                 <Button
@@ -427,9 +460,7 @@ export default function PolicyDetail() {
                 <div>
                   <dt className="text-xs text-surface-500">Effective Date</dt>
                   <dd className="text-sm text-surface-800">
-                    {policy.effectiveDate
-                      ? new Date(policy.effectiveDate).toLocaleDateString()
-                      : 'Not set'}
+                    {policy.effectiveDate ? formatDateOnly(policy.effectiveDate) : 'Not set'}
                   </dd>
                 </div>
               </div>
@@ -440,14 +471,13 @@ export default function PolicyDetail() {
                   <dd
                     className={clsx(
                       'text-sm',
-                      policy.nextReviewDue && new Date(policy.nextReviewDue) < new Date()
+                      policy.nextReviewDue &&
+                        dateInputValue(policy.nextReviewDue) < dateInputValue(Date.now())
                         ? 'text-red-600'
                         : 'text-surface-800'
                     )}
                   >
-                    {policy.nextReviewDue
-                      ? new Date(policy.nextReviewDue).toLocaleDateString()
-                      : 'Not set'}
+                    {policy.nextReviewDue ? formatDateOnly(policy.nextReviewDue) : 'Not set'}
                   </dd>
                 </div>
               </div>
@@ -524,6 +554,7 @@ export default function PolicyDetail() {
           onClose={() => setIsNewVersionOpen(false)}
           onSuccess={() => {
             queryClient.invalidateQueries({ queryKey: ['policy', id] });
+            queryClient.invalidateQueries({ queryKey: ['policies'] });
             setIsNewVersionOpen(false);
           }}
         />
@@ -642,7 +673,7 @@ function NewVersionModal({
   const uploadMutation = useMutation({
     mutationFn: () => {
       if (!file) throw new Error('No file selected');
-      return policiesApi.uploadNewVersion(policyId, file, versionNumber, changeNotes);
+      return policiesApi.uploadNewVersion(policyId, file, versionNumber.trim(), changeNotes);
     },
     onSuccess: () => {
       toast.success('New version uploaded!');
@@ -667,7 +698,12 @@ function NewVersionModal({
           <Button
             variant="primary"
             onClick={() => uploadMutation.mutate()}
-            disabled={!file || !versionNumber || uploadMutation.isPending}
+            disabled={
+              !file ||
+              !versionNumber.trim() ||
+              versionNumber.trim() === currentVersion ||
+              uploadMutation.isPending
+            }
           >
             {uploadMutation.isPending ? 'Uploading...' : 'Upload Version'}
           </Button>
@@ -676,8 +712,11 @@ function NewVersionModal({
     >
       <div className="space-y-4">
         <div>
-          <label className="label">File *</label>
+          <label className="label" htmlFor="revision-file">
+            File *
+          </label>
           <input
+            id="revision-file"
             type="file"
             onChange={(e) => setFile(e.target.files?.[0] || null)}
             className="input mt-1"
@@ -686,8 +725,11 @@ function NewVersionModal({
         </div>
 
         <div>
-          <label className="label">Version Number *</label>
+          <label className="label" htmlFor="revision-number">
+            Version Number *
+          </label>
           <Input
+            id="revision-number"
             type="text"
             value={versionNumber}
             onChange={(e) => setVersionNumber(e.target.value)}
@@ -698,8 +740,11 @@ function NewVersionModal({
         </div>
 
         <div>
-          <label className="label">Change Notes</label>
+          <label className="label" htmlFor="revision-notes">
+            Change Notes
+          </label>
           <Textarea
+            id="revision-notes"
             value={changeNotes}
             onChange={(e) => setChangeNotes(e.target.value)}
             className="mt-1"
@@ -840,22 +885,18 @@ function EditPolicyModal({
   const [title, setTitle] = useState(policy.title);
   const [description, setDescription] = useState(policy.description || '');
   const [category, setCategory] = useState(policy.category);
-  const [effectiveDate, setEffectiveDate] = useState(
-    policy.effectiveDate ? new Date(policy.effectiveDate).toISOString().split('T')[0] : ''
-  );
-  const [nextReviewDue, setNextReviewDue] = useState(
-    policy.nextReviewDue ? new Date(policy.nextReviewDue).toISOString().split('T')[0] : ''
-  );
+  const [effectiveDate, setEffectiveDate] = useState(dateInputValue(policy.effectiveDate));
+  const [nextReviewDue, setNextReviewDue] = useState(dateInputValue(policy.nextReviewDue));
   const [tags, setTags] = useState((policy.tags || []).join(', '));
 
   const updateMutation = useMutation({
     mutationFn: () =>
       policiesApi.update(policy.id, {
-        title,
-        description: description || undefined,
+        title: title.trim(),
+        description,
         category,
-        effectiveDate: effectiveDate || undefined,
-        nextReviewDate: nextReviewDue || undefined,
+        effectiveDate: effectiveDate || null,
+        nextReviewDate: nextReviewDue || null,
         tags: tags
           ? tags
               .split(',')
@@ -886,7 +927,7 @@ function EditPolicyModal({
           <Button
             variant="primary"
             onClick={() => updateMutation.mutate()}
-            disabled={!title || !category || updateMutation.isPending}
+            disabled={!title.trim() || !category || updateMutation.isPending}
           >
             {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
           </Button>
@@ -895,8 +936,11 @@ function EditPolicyModal({
     >
       <div className="space-y-4">
         <div>
-          <label className="label">Title *</label>
+          <label className="label" htmlFor="edit-policy-title">
+            Title *
+          </label>
           <Input
+            id="edit-policy-title"
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -906,8 +950,11 @@ function EditPolicyModal({
         </div>
 
         <div>
-          <label className="label">Description</label>
+          <label className="label" htmlFor="edit-policy-description">
+            Description
+          </label>
           <Textarea
+            id="edit-policy-description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             className="mt-1"
@@ -916,16 +963,26 @@ function EditPolicyModal({
         </div>
 
         <div>
-          <label className="label">Category *</label>
+          <label className="label" htmlFor="edit-policy-category">
+            Category *
+          </label>
           <div className="mt-1">
-            <Select value={category} onChange={setCategory} options={CATEGORY_OPTIONS} />
+            <Select
+              id="edit-policy-category"
+              value={category}
+              onChange={setCategory}
+              options={CATEGORY_OPTIONS}
+            />
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="label">Effective Date</label>
+            <label className="label" htmlFor="edit-policy-effective">
+              Effective Date
+            </label>
             <Input
+              id="edit-policy-effective"
               type="date"
               value={effectiveDate}
               onChange={(e) => setEffectiveDate(e.target.value)}
@@ -933,8 +990,11 @@ function EditPolicyModal({
             />
           </div>
           <div>
-            <label className="label">Next Review Due</label>
+            <label className="label" htmlFor="edit-policy-review">
+              Next Review Due
+            </label>
             <Input
+              id="edit-policy-review"
               type="date"
               value={nextReviewDue}
               onChange={(e) => setNextReviewDue(e.target.value)}
@@ -944,8 +1004,11 @@ function EditPolicyModal({
         </div>
 
         <div>
-          <label className="label">Tags (comma-separated)</label>
+          <label className="label" htmlFor="edit-policy-tags">
+            Tags (comma-separated)
+          </label>
           <Input
+            id="edit-policy-tags"
             type="text"
             value={tags}
             onChange={(e) => setTags(e.target.value)}

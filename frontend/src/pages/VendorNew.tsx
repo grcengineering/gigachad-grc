@@ -1,8 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Save } from 'lucide-react';
-import api from '@/lib/api';
+import { vendorsApi } from '@/lib/api';
+import {
+  categories,
+  tiers,
+  Select,
+  saveError,
+  riskOptions,
+  accessOptions,
+} from '@/components/tprm/FormFields';
 import {
   Button,
   Card,
@@ -13,41 +21,8 @@ import {
   Input,
   Label,
   PageHeader,
-  Select,
   Textarea,
 } from '@/components/ui';
-
-const CATEGORY_OPTIONS = [
-  { value: 'saas', label: 'SaaS' },
-  { value: 'infrastructure', label: 'Infrastructure' },
-  { value: 'professional_services', label: 'Professional Services' },
-  { value: 'software_vendor', label: 'Software Vendor' },
-  { value: 'hardware_vendor', label: 'Hardware Vendor' },
-  { value: 'cloud_provider', label: 'Cloud Provider' },
-  { value: 'consultant', label: 'Consultant' },
-  { value: 'other', label: 'Other' },
-];
-
-const TIER_OPTIONS = [
-  { value: 'tier_1', label: 'Tier 1 (Critical)' },
-  { value: 'tier_2', label: 'Tier 2 (High)' },
-  { value: 'tier_3', label: 'Tier 3 (Medium)' },
-  { value: 'tier_4', label: 'Tier 4 (Low)' },
-];
-
-const RISK_OPTIONS = [
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-  { value: 'critical', label: 'Critical' },
-];
-
-const DATA_ACCESS_OPTIONS = [
-  { value: 'none', label: 'None' },
-  { value: 'internal', label: 'Internal' },
-  { value: 'customer', label: 'Customer' },
-  { value: 'sensitive', label: 'Sensitive' },
-];
 
 interface VendorFormState {
   name: string;
@@ -67,7 +42,7 @@ const INITIAL: VendorFormState = {
   name: '',
   website: '',
   description: '',
-  category: 'saas',
+  category: 'software_vendor',
   criticalityTier: 'tier_3',
   inherentRisk: 'medium',
   dataAccess: 'none',
@@ -82,7 +57,6 @@ interface FieldErrors {
   category?: string;
   website?: string;
   primaryContactEmail?: string;
-  contractEnd?: string;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -95,16 +69,14 @@ export default function VendorNew() {
   const [form, setForm] = useState<VendorFormState>(INITIAL);
   const [errors, setErrors] = useState<FieldErrors>({});
 
-  const dateError = useMemo(() => {
-    if (!form.contractStart || !form.contractEnd) return undefined;
-    if (form.contractEnd < form.contractStart) {
-      return 'Contract end must be on or after contract start.';
-    }
-    return undefined;
-  }, [form.contractStart, form.contractEnd]);
+  const dateError =
+    form.contractStart && form.contractEnd && form.contractEnd < form.contractStart
+      ? 'Contract end must be on or after contract start.'
+      : undefined;
 
   const setField = <K extends keyof VendorFormState>(key: K, value: VendorFormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
+    if (createMutation.isError) createMutation.reset();
     if (errors[key as keyof FieldErrors]) {
       setErrors((prev) => ({ ...prev, [key]: undefined }));
     }
@@ -112,11 +84,12 @@ export default function VendorNew() {
 
   const createMutation = useMutation({
     mutationFn: async (payload: Record<string, unknown>) => {
-      const res = await api.post('/api/vendors', payload);
+      const res = await vendorsApi.create(payload);
       return res.data as { id: string };
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['vendors'] });
+      queryClient.invalidateQueries({ queryKey: ['contracts'] });
       navigate(`/vendors/${data.id}`);
     },
   });
@@ -133,9 +106,8 @@ export default function VendorNew() {
     if (form.primaryContactEmail.trim() && !EMAIL_RE.test(form.primaryContactEmail.trim())) {
       next.primaryContactEmail = 'Enter a valid email address.';
     }
-    if (dateError) next.contractEnd = dateError;
     setErrors(next);
-    return Object.keys(next).length === 0;
+    return !dateError && Object.keys(next).length === 0;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -148,10 +120,10 @@ export default function VendorNew() {
       website: form.website.trim() || undefined,
       description: form.description.trim() || undefined,
       category: form.category,
-      criticalityTier: form.criticalityTier,
-      inherentRisk: form.inherentRisk,
+      tier: form.criticalityTier,
+      inherentRiskScore: form.inherentRisk,
       dataAccess: form.dataAccess,
-      primaryContactName: form.primaryContactName.trim() || undefined,
+      primaryContact: form.primaryContactName.trim() || undefined,
       primaryContactEmail: form.primaryContactEmail.trim() || undefined,
       contractStart: form.contractStart || undefined,
       contractEnd: form.contractEnd || undefined,
@@ -160,11 +132,9 @@ export default function VendorNew() {
     createMutation.mutate(payload);
   };
 
-  const submitError = createMutation.error as {
-    response?: { data?: { message?: string } };
-    message?: string;
-  } | null;
-  const submitErrorMessage = submitError?.response?.data?.message ?? submitError?.message ?? null;
+  const submitErrorMessage =
+    createMutation.isError &&
+    saveError(createMutation.error, 'Could not create vendor. Try again.');
 
   return (
     <div className="space-y-5 animate-fade-in max-w-4xl">
@@ -193,6 +163,7 @@ export default function VendorNew() {
               </Label>
               <Input
                 id="name"
+                maxLength={255}
                 type="text"
                 placeholder="e.g., Acme Corp"
                 value={form.name}
@@ -228,9 +199,11 @@ export default function VendorNew() {
                 Category
               </Label>
               <Select
+                id="category"
+                required
                 value={form.category}
                 onChange={(v) => setField('category', v)}
-                options={CATEGORY_OPTIONS}
+                options={categories}
                 invalid={!!errors.category}
               />
               {errors.category && <FieldHint error>{errors.category}</FieldHint>}
@@ -247,25 +220,28 @@ export default function VendorNew() {
               <div>
                 <Label htmlFor="criticalityTier">Criticality Tier</Label>
                 <Select
+                  id="criticalityTier"
                   value={form.criticalityTier}
                   onChange={(v) => setField('criticalityTier', v)}
-                  options={TIER_OPTIONS}
+                  options={tiers}
                 />
               </div>
               <div>
                 <Label htmlFor="inherentRisk">Inherent Risk</Label>
                 <Select
+                  id="inherentRisk"
                   value={form.inherentRisk}
                   onChange={(v) => setField('inherentRisk', v)}
-                  options={RISK_OPTIONS}
+                  options={riskOptions}
                 />
               </div>
               <div>
                 <Label htmlFor="dataAccess">Data Access</Label>
                 <Select
+                  id="dataAccess"
                   value={form.dataAccess}
                   onChange={(v) => setField('dataAccess', v)}
-                  options={DATA_ACCESS_OPTIONS}
+                  options={accessOptions}
                 />
               </div>
             </div>
@@ -303,11 +279,15 @@ export default function VendorNew() {
                 )}
               </div>
             </div>
+            <FieldHint>
+              Optional: enter both dates to create a draft contract with this vendor.
+            </FieldHint>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <Label htmlFor="contractStart">Contract Start</Label>
                 <Input
                   id="contractStart"
+                  required={!!form.contractEnd}
                   type="date"
                   value={form.contractStart}
                   onChange={(e) => setField('contractStart', e.target.value)}
@@ -317,14 +297,13 @@ export default function VendorNew() {
                 <Label htmlFor="contractEnd">Contract End</Label>
                 <Input
                   id="contractEnd"
+                  required={!!form.contractStart}
                   type="date"
                   value={form.contractEnd}
                   onChange={(e) => setField('contractEnd', e.target.value)}
-                  invalid={!!(errors.contractEnd || dateError)}
+                  invalid={!!dateError}
                 />
-                {(errors.contractEnd || dateError) && (
-                  <FieldHint error>{errors.contractEnd ?? dateError}</FieldHint>
-                )}
+                {dateError && <FieldHint error>{dateError}</FieldHint>}
               </div>
             </div>
           </CardBody>
@@ -333,7 +312,9 @@ export default function VendorNew() {
         {submitErrorMessage && (
           <Card className="border-red-200">
             <CardBody density="cozy">
-              <p className="text-small text-red-700">{submitErrorMessage}</p>
+              <p role="alert" className="text-small text-red-700">
+                {submitErrorMessage}
+              </p>
             </CardBody>
           </Card>
         )}

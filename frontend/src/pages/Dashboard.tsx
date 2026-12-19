@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { dashboardApi, frameworksApi, policiesApi } from '@/lib/api';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   Shield,
   FileText,
@@ -25,6 +25,7 @@ import {
   Skeleton,
   EmptyState,
   Badge,
+  Button,
 } from '@/components/ui';
 
 interface AttentionItem {
@@ -36,31 +37,46 @@ interface AttentionItem {
   description: string;
 }
 
+function MetricLink({ to, ...props }: React.ComponentProps<typeof StatCard> & { to: string }) {
+  return (
+    <Link
+      to={to}
+      className="lift-hover min-w-0 rounded-lg focus-visible:ring-2 focus-visible:ring-brand-500"
+    >
+      <StatCard {...props} className="h-full" />
+    </Link>
+  );
+}
+
 export default function Dashboard() {
   const { user } = useAuth();
-  const navigate = useNavigate();
 
-  const { data: summary, isLoading: summaryLoading } = useQuery({
+  const summaryQuery = useQuery({
     queryKey: ['dashboard-summary'],
     queryFn: () => dashboardApi.getSummary().then((res) => res.data),
   });
 
-  const { data: frameworksData, isLoading: frameworksLoading } = useQuery({
+  const frameworksQuery = useQuery({
     queryKey: ['frameworks'],
     queryFn: () => frameworksApi.list().then((res) => res.data),
+    select: (data) => {
+      const rows = Array.isArray(data) ? data : data?.data;
+      if (!Array.isArray(rows)) throw new Error('Invalid framework list');
+      return rows;
+    },
   });
 
-  const { data: policyStats, isLoading: policiesLoading } = useQuery({
+  const policiesQuery = useQuery({
     queryKey: ['policies', 'stats'],
     queryFn: () => policiesApi.getStats().then((res) => res.data),
   });
 
-  const { data: complianceTrend = [] } = useQuery<Array<{ date: string; score: number }>>({
+  const trendQuery = useQuery<Array<{ date: string; score: number }>>({
     queryKey: ['dashboard-compliance-trend', 14],
     queryFn: () => dashboardApi.getComplianceTrend(14).then((res) => res.data),
   });
 
-  const isLoading = summaryLoading || frameworksLoading || policiesLoading;
+  const isLoading = summaryQuery.isLoading || frameworksQuery.isLoading || policiesQuery.isLoading;
 
   const firstName = user?.name?.split(' ')[0] || 'there';
   const hour = new Date().getHours();
@@ -83,7 +99,18 @@ export default function Dashboard() {
     );
   }
 
-  const frameworks = Array.isArray(frameworksData) ? frameworksData : frameworksData?.data || [];
+  const failed = (
+    [
+      ['summary', summaryQuery],
+      ['framework readiness', frameworksQuery],
+      ['policy statistics', policiesQuery],
+      ['compliance trend', trendQuery],
+    ] as const
+  ).filter(([, query]) => query.isError);
+  const summary = summaryQuery.isSuccess ? summaryQuery.data : undefined;
+  const policyStats = policiesQuery.isSuccess ? policiesQuery.data : undefined;
+  const frameworks = frameworksQuery.data ?? [];
+  const attentionIncomplete = !summary || !policyStats;
 
   const complianceScore = summary?.complianceScore?.overall || 0;
   const totalControls = summary?.controls?.total || 0;
@@ -95,7 +122,7 @@ export default function Dashboard() {
   const policyOverdue = policyStats?.overdueReview || 0;
   const totalPolicies = policyStats?.total || 0;
   const policiesPublished = policyStats?.published || 0;
-  const complianceTrendValues = complianceTrend.map((point) => point.score);
+  const complianceTrendValues = trendQuery.data?.map((point) => point.score);
 
   const attentionItems: AttentionItem[] = [];
   if (controlsOverdue > 0) {
@@ -147,45 +174,61 @@ export default function Dashboard() {
     <div className="space-y-6 animate-fade-in">
       <DashboardHero greeting={`${greeting}, ${firstName}`} />
 
+      {failed.length > 0 && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border p-3">
+          <p>Unable to load dashboard data: {failed.map(([label]) => label).join(', ')}.</p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={failed.some(([, query]) => query.isFetching)}
+            onClick={() => failed.forEach(([, query]) => void query.refetch())}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* Hero stat cards with sparklines */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        <StatCard
+        <MetricLink
+          to="/frameworks"
           label="Compliance Score"
-          value={`${complianceScore}%`}
+          value={summary ? `${complianceScore}%` : '—'}
           icon={<Shield className="h-5 w-5" />}
           tone="brand"
           trend={complianceTrendValues}
           caption={
-            complianceScore >= 80
-              ? 'On track'
-              : complianceScore >= 60
-                ? 'Needs attention'
-                : 'At risk'
+            !summary
+              ? 'Unavailable'
+              : complianceScore >= 80
+                ? 'On track'
+                : complianceScore >= 60
+                  ? 'Needs attention'
+                  : 'At risk'
           }
-          onClick={() => navigate('/frameworks')}
         />
-        <StatCard
+        <MetricLink
+          to="/controls"
           label="Controls Implemented"
-          value={implementedControls}
+          value={summary ? implementedControls : '—'}
           icon={<CheckCircle2 className="h-5 w-5" />}
           tone="emerald"
-          caption={`of ${totalControls} total`}
-          onClick={() => navigate('/controls')}
+          caption={summary ? `of ${totalControls} total` : 'Unavailable'}
         />
-        <StatCard
+        <MetricLink
+          to="/policies"
           label="Policies Published"
-          value={policiesPublished}
+          value={policyStats ? policiesPublished : '—'}
           icon={<FileText className="h-5 w-5" />}
           tone="accent"
-          caption={`of ${totalPolicies} total`}
-          onClick={() => navigate('/policies')}
+          caption={policyStats ? `of ${totalPolicies} total` : 'Unavailable'}
         />
-        <StatCard
+        <MetricLink
+          to="/evidence"
           label="Evidence Items"
-          value={evidenceTotal}
+          value={summary ? evidenceTotal : '—'}
           icon={<Sparkles className="h-5 w-5" />}
           tone="purple"
-          onClick={() => navigate('/evidence')}
         />
       </div>
 
@@ -207,7 +250,10 @@ export default function Dashboard() {
             )}
           </CardHeader>
           <CardBody density="comfy">
-            {attentionItems.length === 0 ? (
+            {attentionIncomplete && (
+              <p className="text-small text-surface-700">Some attention items are unavailable.</p>
+            )}
+            {attentionItems.length === 0 && !attentionIncomplete ? (
               <EmptyState
                 icon={<CheckCircle2 className="h-8 w-8 text-emerald-600" />}
                 title="You're all caught up"
@@ -236,7 +282,9 @@ export default function Dashboard() {
             </Link>
           </CardHeader>
           <CardBody density="comfy">
-            {sortedFrameworks.length === 0 ? (
+            {frameworksQuery.isError ? (
+              <p>Framework readiness unavailable.</p>
+            ) : sortedFrameworks.length === 0 ? (
               <EmptyState
                 title="No frameworks"
                 description="Add a framework to track readiness."
@@ -286,7 +334,11 @@ export default function Dashboard() {
             </Link>
           </CardHeader>
           <CardBody density="comfy">
-            <CoverageBreakdown summary={summary} />
+            {summary ? (
+              <CoverageBreakdown summary={summary} />
+            ) : (
+              <p>Control coverage unavailable.</p>
+            )}
           </CardBody>
         </Card>
 

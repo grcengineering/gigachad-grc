@@ -75,6 +75,12 @@ export class PlanningController {
     );
   }
 
+  @Get('events')
+  @ApiOperation({ summary: 'Get audit dates and deadlines overlapping a calendar month' })
+  getEvents(@Query('month') month: string, @Req() req: AuthenticatedRequest) {
+    return this.planningService.getEvents(req.user.organizationId, month);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get a plan entry' })
   findOne(@Param('id') id: string, @Req() req: AuthenticatedRequest) {

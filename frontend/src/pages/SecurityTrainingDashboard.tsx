@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import api from '@/lib/api';
 import { cn } from '@/lib/cn';
+import { dateInputValue, formatDateOnly } from '@/lib/date';
 import {
   Badge,
   Button,
@@ -66,11 +67,9 @@ function formatDate(value?: string): string {
 }
 
 function daysUntil(value?: string): number | null {
-  if (!value) return null;
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return null;
-  const diff = Math.ceil((d.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-  return diff;
+  const due = dateInputValue(value);
+  if (!due) return null;
+  return (Date.parse(due) - Date.parse(dateInputValue(new Date()))) / 86_400_000;
 }
 
 function CompletionRing({ value, size = 132 }: { value: number; size?: number }) {
@@ -416,19 +415,24 @@ export default function SecurityTrainingDashboard() {
                                 isOverdue ? 'text-red-700' : 'text-surface-600'
                               )}
                             >
-                              Due {formatDate(course.dueDate)}
+                              Due {formatDateOnly(course.dueDate)}
                             </p>
                           )}
                         </div>
                         {course.startUrl ? (
-                          <a href={course.startUrl} target="_blank" rel="noreferrer">
-                            <Button
-                              size="sm"
-                              variant={isOverdue ? 'danger' : 'primary'}
-                              leftIcon={<Play className="h-3.5 w-3.5" />}
-                            >
-                              {ctaLabel}
-                            </Button>
+                          <a
+                            href={course.startUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className={cn(
+                              'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-small font-medium text-white focus-visible:ring-2 focus-visible:ring-brand-500',
+                              isOverdue
+                                ? 'bg-red-600 hover:bg-red-700'
+                                : 'bg-brand-600 hover:bg-brand-700'
+                            )}
+                          >
+                            <Play className="h-3.5 w-3.5" />
+                            {ctaLabel}
                           </a>
                         ) : (
                           <Button size="sm" variant="outline" disabled>
@@ -565,12 +569,12 @@ export default function SecurityTrainingDashboard() {
                       <p className="text-surface-900 truncate">{course.title}</p>
                       <p className="text-xs text-surface-500">
                         {isOverdue
-                          ? `Overdue · was due ${formatDate(course.dueDate)}`
+                          ? `Overdue · was due ${formatDateOnly(course.dueDate)}`
                           : days === 0
                             ? 'Due today'
                             : days !== null && days > 0
-                              ? `Due in ${days} day${days === 1 ? '' : 's'} · ${formatDate(course.dueDate)}`
-                              : `Due ${formatDate(course.dueDate)}`}
+                              ? `Due in ${days} day${days === 1 ? '' : 's'} · ${formatDateOnly(course.dueDate)}`
+                              : `Due ${formatDateOnly(course.dueDate)}`}
                       </p>
                     </div>
                     <Badge variant={statusVariant(course.status)} size="sm" dot>

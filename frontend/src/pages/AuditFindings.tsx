@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { auditsApi, findingsApi } from '@/lib/api';
+import { invalidateAudits } from '@/lib/audits';
+import { formatDateOnly } from '@/lib/date';
 import {
   Badge,
   Button,
@@ -110,8 +112,7 @@ export default function AuditFindings() {
       accessorKey: 'targetDate',
       header: 'Target date',
       mobileLabel: 'Target date',
-      cell: ({ row }) =>
-        row.original.targetDate ? new Date(row.original.targetDate).toLocaleDateString() : '—',
+      cell: ({ row }) => formatDateOnly(row.original.targetDate),
     },
   ];
 
@@ -180,12 +181,13 @@ function CreateFindingDialog({ onClose }: { onClose: () => void }) {
     mutationFn: () =>
       findingsApi.create({
         ...form,
+        title: form.title.trim(),
+        description: form.description.trim(),
         remediationOwner: form.remediationOwner || undefined,
         targetDate: form.targetDate || undefined,
       }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['findings'] });
-      queryClient.invalidateQueries({ queryKey: ['audits'] });
+    onSuccess: async () => {
+      await invalidateAudits(queryClient);
       toast.success('Audit finding created');
       onClose();
     },
@@ -216,8 +218,9 @@ function CreateFindingDialog({ onClose }: { onClose: () => void }) {
     >
       <div className="space-y-4">
         <div>
-          <Label required>Audit</Label>
           <Select
+            label="Audit"
+            required
             value={form.auditId}
             onChange={(auditId) => setForm((current) => ({ ...current, auditId }))}
             options={audits.map((audit) => ({
@@ -252,10 +255,10 @@ function CreateFindingDialog({ onClose }: { onClose: () => void }) {
             }
           />
         </div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <Label>Category</Label>
             <Select
+              label="Category"
               value={form.category}
               onChange={(category) => setForm((current) => ({ ...current, category }))}
               options={[
@@ -267,8 +270,8 @@ function CreateFindingDialog({ onClose }: { onClose: () => void }) {
             />
           </div>
           <div>
-            <Label>Severity</Label>
             <Select
+              label="Severity"
               value={form.severity}
               onChange={(severity) => setForm((current) => ({ ...current, severity }))}
               options={['critical', 'high', 'medium', 'low', 'observation'].map((value) => ({
@@ -278,7 +281,7 @@ function CreateFindingDialog({ onClose }: { onClose: () => void }) {
             />
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid sm:grid-cols-2 gap-4">
           <div>
             <Label htmlFor="finding-owner">Remediation owner</Label>
             <Input

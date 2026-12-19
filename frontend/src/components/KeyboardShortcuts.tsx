@@ -24,23 +24,24 @@ export function useKeyboardShortcuts() {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       // Ignore when typing in an input/textarea
-      const target = e.target as HTMLElement | null;
+      const target = e.target;
       const isTyping =
-        target &&
+        target instanceof HTMLElement &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.isContentEditable ||
           target.closest('[role="combobox"]'));
-      if (isTyping) return;
+      if (isTyping || e.defaultPrevented || e.repeat) return;
 
       if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (!open && document.querySelector('[aria-modal="true"], dialog[open]')) return;
         e.preventDefault();
         setOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, []);
+  }, [open]);
 
   return { open, setOpen };
 }

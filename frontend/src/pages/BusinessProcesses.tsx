@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Workflow, Search, Plus } from 'lucide-react';
 import api from '@/lib/api';
+import { IMPACT_LEVELS } from './bcdr';
 import {
   Badge,
   Button,
@@ -35,9 +36,8 @@ interface BusinessProcess {
   name: string;
   description?: string;
   department?: string;
-  category?: string;
   criticality_tier: string;
-  criticality?: string;
+  financial_impact?: string;
   rto_hours?: number;
   rpo_hours?: number;
   is_active?: boolean;
@@ -68,29 +68,7 @@ const TIER_OPTIONS = [
   { value: 'tier_4_standard', label: 'Tier 4 — Standard' },
 ];
 
-const CRITICALITY_VARIANT: Record<string, BadgeVariant> = {
-  critical: 'danger',
-  high: 'warning',
-  medium: 'info',
-  low: 'neutral',
-};
-
-const CRITICALITY_OPTIONS = [
-  { value: 'critical', label: 'Critical' },
-  { value: 'high', label: 'High' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'low', label: 'Low' },
-];
-
-const CATEGORY_OPTIONS = [
-  { value: 'finance', label: 'Finance' },
-  { value: 'operations', label: 'Operations' },
-  { value: 'sales', label: 'Sales' },
-  { value: 'engineering', label: 'Engineering' },
-  { value: 'support', label: 'Support' },
-  { value: 'hr', label: 'HR' },
-  { value: 'legal', label: 'Legal' },
-];
+const IMPACT_OPTIONS = IMPACT_LEVELS.map((label) => ({ value: label.toLowerCase(), label }));
 
 const PAGE_SIZE = 25;
 
@@ -103,30 +81,32 @@ export default function BusinessProcesses() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [tierFilter, setTierFilter] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [criticalityFilter, setCriticalityFilter] = useState('');
+  const [department, setDepartment] = useState('');
+  const [impact, setImpact] = useState('');
   const [page, setPage] = useState(1);
   const debouncedSearch = useDebounce(search, 300);
+  const debouncedDepartment = useDebounce(department.trim(), 300);
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, tierFilter, categoryFilter, criticalityFilter]);
+  }, [debouncedSearch, tierFilter, debouncedDepartment, impact]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: [
+      'bcdr',
       'business-processes',
       debouncedSearch,
       tierFilter,
-      categoryFilter,
-      criticalityFilter,
+      debouncedDepartment,
+      impact,
       page,
     ],
     queryFn: async () => {
       const params: Record<string, string | number> = { page, limit: PAGE_SIZE };
       if (debouncedSearch) params.search = debouncedSearch;
       if (tierFilter) params.criticalityTier = tierFilter;
-      if (categoryFilter) params.category = categoryFilter;
-      if (criticalityFilter) params.criticality = criticalityFilter;
+      if (debouncedDepartment) params.department = debouncedDepartment;
+      if (impact) params.financialImpact = impact;
       const res = await api.get('/api/bcdr/processes', { params });
       return res.data;
     },
@@ -144,8 +124,8 @@ export default function BusinessProcesses() {
   const clearAll = () => {
     setSearch('');
     setTierFilter('');
-    setCategoryFilter('');
-    setCriticalityFilter('');
+    setDepartment('');
+    setImpact('');
   };
 
   const activeFilters: ActiveFilter[] = [];
@@ -159,21 +139,18 @@ export default function BusinessProcesses() {
     const l = TIER_OPTIONS.find((o) => o.value === tierFilter)?.label ?? tierFilter;
     activeFilters.push({ key: 'tier', label: `Tier: ${l}`, onClear: () => setTierFilter('') });
   }
-  if (categoryFilter) {
-    const l = CATEGORY_OPTIONS.find((o) => o.value === categoryFilter)?.label ?? categoryFilter;
+  if (debouncedDepartment) {
     activeFilters.push({
-      key: 'category',
-      label: `Category: ${l}`,
-      onClear: () => setCategoryFilter(''),
+      key: 'department',
+      label: `Department: ${debouncedDepartment}`,
+      onClear: () => setDepartment(''),
     });
   }
-  if (criticalityFilter) {
-    const l =
-      CRITICALITY_OPTIONS.find((o) => o.value === criticalityFilter)?.label ?? criticalityFilter;
+  if (impact) {
     activeFilters.push({
-      key: 'criticality',
-      label: `Criticality: ${l}`,
-      onClear: () => setCriticalityFilter(''),
+      key: 'impact',
+      label: `Financial impact: ${impact}`,
+      onClear: () => setImpact(''),
     });
   }
 
@@ -217,15 +194,11 @@ export default function BusinessProcesses() {
       },
     },
     {
-      id: 'criticality',
-      accessorKey: 'criticality',
-      header: 'Criticality',
-      mobileLabel: 'Criticality',
-      cell: ({ row }) => {
-        const c = row.original.criticality;
-        if (!c) return <span className="text-surface-500">—</span>;
-        return <Badge variant={CRITICALITY_VARIANT[c] ?? 'neutral'}>{humanize(c)}</Badge>;
-      },
+      id: 'impact',
+      accessorKey: 'financial_impact',
+      header: 'Financial impact',
+      mobileLabel: 'Financial impact',
+      cell: ({ row }) => <span className="capitalize">{row.original.financial_impact ?? '—'}</span>,
     },
     {
       id: 'owner',
@@ -321,24 +294,22 @@ export default function BusinessProcesses() {
           options={TIER_OPTIONS}
           clearable
         />
-        <Select
-          size="sm"
-          fullWidth={false}
+        <Input
+          inputSize="sm"
           className="w-44"
-          placeholder="All Categories"
-          value={categoryFilter}
-          onChange={(v) => setCategoryFilter(v)}
-          options={CATEGORY_OPTIONS}
-          clearable
+          placeholder="Department"
+          aria-label="Filter by department"
+          value={department}
+          onChange={(event) => setDepartment(event.target.value)}
         />
         <Select
           size="sm"
           fullWidth={false}
-          className="w-44"
-          placeholder="All Criticality"
-          value={criticalityFilter}
-          onChange={(v) => setCriticalityFilter(v)}
-          options={CRITICALITY_OPTIONS}
+          className="w-52"
+          placeholder="All Financial Impacts"
+          value={impact}
+          onChange={setImpact}
+          options={IMPACT_OPTIONS}
           clearable
         />
       </FilterBar>
@@ -350,30 +321,36 @@ export default function BusinessProcesses() {
         getRowId={(p) => p.id}
         onRowClick={(p) => navigate(`/bcdr/processes/${p.id}`)}
         emptyState={
-          <EmptyState
-            icon={<Workflow className="h-8 w-8" />}
-            title="No business processes found"
-            description={
-              activeFilters.length
-                ? 'Try clearing your filters to see all processes.'
-                : 'Add a business process to start tracking continuity requirements.'
-            }
-            action={
-              activeFilters.length ? (
-                <Button variant="outline" size="sm" onClick={clearAll}>
-                  Clear filters
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  leftIcon={<Plus className="h-4 w-4" />}
-                  onClick={() => navigate('/bcdr/processes/new')}
-                >
-                  Add Process
-                </Button>
-              )
-            }
-          />
+          isError ? (
+            <p role="alert" className="p-4">
+              Unable to load business processes. Try again or clear your filters.
+            </p>
+          ) : (
+            <EmptyState
+              icon={<Workflow className="h-8 w-8" />}
+              title="No business processes found"
+              description={
+                activeFilters.length
+                  ? 'Try clearing your filters to see all processes.'
+                  : 'Add a business process to start tracking continuity requirements.'
+              }
+              action={
+                activeFilters.length ? (
+                  <Button variant="outline" size="sm" onClick={clearAll}>
+                    Clear filters
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    leftIcon={<Plus className="h-4 w-4" />}
+                    onClick={() => navigate('/bcdr/processes/new')}
+                  >
+                    Add Process
+                  </Button>
+                )
+              }
+            />
+          )
         }
       />
 

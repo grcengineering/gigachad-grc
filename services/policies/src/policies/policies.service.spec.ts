@@ -3,7 +3,7 @@ import { PoliciesService } from './policies.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { NotFoundException } from '@nestjs/common';
-import { STORAGE_PROVIDER } from '@gigachad-grc/shared';
+import { LocalStorageProvider, STORAGE_PROVIDER } from '@gigachad-grc/shared';
 import { PolicyStatus } from '@prisma/client';
 import { PolicyStatus as PolicyStatusDto } from './dto/policy.dto';
 
@@ -148,7 +148,9 @@ describe('PoliciesService', () => {
 
       expect(mockPrismaService.policy.findFirst).toHaveBeenCalledWith({
         where: { id: 'policy-123', organizationId: 'org-123', deletedAt: null },
-        include: expect.any(Object),
+        include: expect.objectContaining({
+          versions: { orderBy: { createdAt: 'desc' }, take: 10 },
+        }),
       });
       expect(result).toEqual(mockPolicy);
     });
@@ -157,6 +159,34 @@ describe('PoliciesService', () => {
       mockPrismaService.policy.findFirst.mockResolvedValue(null);
 
       await expect(service.findOne('nonexistent', 'org-123')).rejects.toThrow(NotFoundException);
+    });
+
+    it('returns a guarded application stream for local policy downloads', async () => {
+      const storage = new LocalStorageProvider({ type: 'local' });
+      const policies = new PoliciesService(
+        mockPrismaService as never,
+        mockAuditService as never,
+        storage
+      );
+      mockPrismaService.policy.findFirst.mockResolvedValueOnce({
+        ...mockPolicy,
+        filename: 'draft.txt',
+        storagePath: 'policies/org-123/policy-123/1.9/draft.txt',
+      });
+      await expect(policies.getDownloadUrl(mockPolicy.id, 'org-123')).resolves.toEqual({
+        url: '/api/policies/policy-123/preview',
+        filename: 'draft.txt',
+      });
+    });
+
+    it('clears an explicitly empty review date while preserving an omitted effective date', async () => {
+      mockPrismaService.policy.findFirst.mockResolvedValueOnce(mockPolicy);
+      mockPrismaService.policy.update.mockResolvedValueOnce(mockPolicy);
+      await service.update(mockPolicy.id, 'org-123', 'user-1', { nextReviewDate: null });
+      expect(mockPrismaService.policy.update).toHaveBeenCalledWith({
+        where: { id: mockPolicy.id },
+        data: expect.objectContaining({ nextReviewDue: null, effectiveDate: undefined }),
+      });
     });
   });
 

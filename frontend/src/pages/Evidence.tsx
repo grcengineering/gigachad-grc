@@ -50,6 +50,7 @@ const TYPE_OPTS = [
   { value: 'report', label: 'Reports' },
   { value: 'configuration', label: 'Configurations' },
   { value: 'log', label: 'Logs' },
+  { value: 'other', label: 'Other' },
 ];
 
 const UPLOAD_TYPE_OPTS = [
@@ -126,7 +127,7 @@ export default function Evidence() {
       evidenceApi
         .list({
           search: search || undefined,
-          type: selectedType ? [selectedType] : undefined,
+          type: selectedType || undefined,
           limit: 50,
         })
         .then((res) => res.data),
@@ -282,7 +283,7 @@ export default function Evidence() {
           <EmptyState
             icon={<Folder className="h-8 w-8" />}
             title="Couldn't load evidence"
-            description="The evidence service didn't respond."
+            description="Please try loading the evidence list again."
             action={<Button onClick={() => refetch()}>Try again</Button>}
           />
         </Card>
@@ -322,10 +323,8 @@ export default function Evidence() {
             return (
               <Card
                 key={item.id}
-                interactive
-                onClick={() => setDrawerEvidenceId(item.id)}
                 className={cn(
-                  'h-full transition-colors',
+                  'relative h-full transition-colors focus-within:ring-2 focus-within:ring-brand-500',
                   isLinked ? 'border-emerald-500/40 bg-emerald-500/5' : 'hover:border-surface-400'
                 )}
               >
@@ -335,7 +334,16 @@ export default function Evidence() {
                       <Icon className="h-5 w-5 text-surface-600" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <h3 className="text-h3 text-surface-900 truncate">{item.title}</h3>
+                      <h3 className="text-h3 text-surface-900">
+                        <button
+                          type="button"
+                          className="block w-full truncate text-left after:absolute after:inset-0"
+                          aria-haspopup="dialog"
+                          onClick={() => setDrawerEvidenceId(item.id)}
+                        >
+                          {item.title}
+                        </button>
+                      </h3>
                       <p className="text-xs text-surface-500 mt-0.5 truncate">{item.filename}</p>
                       <div className="flex items-center gap-2 mt-2">
                         <Badge variant={STATUS_VARIANT[item.status] ?? 'neutral'} size="sm">
@@ -374,7 +382,7 @@ export default function Evidence() {
                         }}
                         disabled={linkMutation.isPending || unlinkMutation.isPending}
                         className={cn(
-                          'inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors',
+                          'relative inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors',
                           isLinked
                             ? 'bg-emerald-500/10 text-emerald-600 hover:bg-red-500/10 hover:text-red-600'
                             : 'bg-brand-500/10 text-brand-700 hover:bg-brand-500/20'
@@ -391,7 +399,7 @@ export default function Evidence() {
                         e.stopPropagation();
                         downloadMutation.mutate(item);
                       }}
-                      className="p-1 text-surface-500 hover:text-surface-900 rounded"
+                      className="relative p-1 text-surface-500 hover:text-surface-900 rounded"
                       aria-label="Download"
                     >
                       <Download className="h-4 w-4" />
@@ -405,7 +413,11 @@ export default function Evidence() {
       )}
 
       {showUploadModal && (
-        <UploadModal onClose={() => setShowUploadModal(false)} linkToControlId={linkToControlId} />
+        <UploadModal
+          onClose={() => setShowUploadModal(false)}
+          onUploaded={clearAll}
+          linkToControlId={linkToControlId}
+        />
       )}
 
       <EvidenceDrawer
@@ -419,14 +431,17 @@ export default function Evidence() {
 
 function UploadModal({
   onClose,
+  onUploaded,
   linkToControlId,
 }: {
   onClose: () => void;
+  onUploaded: () => void;
   linkToControlId?: string | null;
 }) {
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
-  const [title, setTitle] = useState('');
+  const [customTitle, setCustomTitle] = useState<string>();
+  const title = customTitle ?? file?.name.replace(/\.[^/.]+$/, '') ?? '';
   const [type, setType] = useState('document');
   const [description, setDescription] = useState('');
   const [isDragActive, setIsDragActive] = useState(false);
@@ -437,7 +452,7 @@ function UploadModal({
     '.png',
     '.jpg',
     '.jpeg',
-    '.gif',
+    '.json',
     '.doc',
     '.docx',
     '.xls',
@@ -450,7 +465,7 @@ function UploadModal({
     'application/pdf',
     'image/png',
     'image/jpeg',
-    'image/gif',
+    'application/json',
     'application/msword',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'application/vnd.ms-excel',
@@ -473,13 +488,12 @@ function UploadModal({
       return;
     }
     setFile(selectedFile);
-    if (!title) setTitle(selectedFile.name.replace(/\.[^/.]+$/, ''));
   };
 
   const uploadMutation = useMutation({
     mutationFn: async () => {
       if (!file) throw new Error('No file selected');
-      const data: Record<string, unknown> = { title, type, description };
+      const data: Record<string, unknown> = { title: title.trim(), type, description };
       if (linkToControlId) data.controlIds = [linkToControlId];
       return evidenceApi.upload(file, data);
     },
@@ -495,12 +509,16 @@ function UploadModal({
           ? 'Evidence uploaded and linked to control'
           : 'Evidence uploaded successfully'
       );
+      onUploaded();
       onClose();
     },
     onError: (error: unknown) => {
-      const err = error as { response?: { data?: { message?: string } }; message?: string };
+      const err = error as {
+        response?: { data?: { message?: string | string[] } };
+        message?: string;
+      };
       const message = err?.response?.data?.message || err?.message || 'Failed to upload evidence';
-      toast.error(message);
+      toast.error(Array.isArray(message) ? message.join(' ') : message);
     },
   });
 
@@ -517,7 +535,7 @@ function UploadModal({
           </Button>
           <Button
             loading={uploadMutation.isPending}
-            disabled={!file || !title}
+            disabled={!file || !title.trim()}
             onClick={() => uploadMutation.mutate()}
           >
             Upload
@@ -534,15 +552,6 @@ function UploadModal({
         )}
 
         <div
-          role="button"
-          tabIndex={0}
-          onClick={() => fileInputRef.current?.click()}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              fileInputRef.current?.click();
-            }
-          }}
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragActive(true);
@@ -559,7 +568,7 @@ function UploadModal({
             handleFileSelected(e.dataTransfer.files?.[0]);
           }}
           className={cn(
-            'border-2 border-dashed rounded-md p-6 text-center cursor-pointer transition-all',
+            'border-2 border-dashed rounded-md text-center transition-all',
             isDragActive
               ? 'border-brand-500 bg-brand-500/10'
               : file
@@ -578,15 +587,20 @@ function UploadModal({
             }}
           />
           {file ? (
-            <div className="flex items-center justify-center gap-2 text-emerald-600">
+            <div className="flex items-center justify-center gap-2 p-6 text-emerald-600">
               <Check className="h-5 w-5" />
-              <span className="truncate max-w-xs">{file.name}</span>
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
+                className="truncate max-w-xs"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {file.name}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   setFile(null);
-                  setTitle('');
+                  if (!title.trim()) setCustomTitle(undefined);
                 }}
                 className="ml-2 p-1 hover:bg-surface-100 rounded"
                 aria-label="Clear file"
@@ -595,18 +609,29 @@ function UploadModal({
               </button>
             </div>
           ) : (
-            <>
+            <button
+              type="button"
+              className="block w-full p-6"
+              onClick={() => fileInputRef.current?.click()}
+            >
               <CloudUpload
                 className={cn(
                   'h-10 w-10 mx-auto mb-3 transition-colors',
                   isDragActive ? 'text-brand-700' : 'text-surface-500'
                 )}
               />
-              <p className={cn('text-body', isDragActive ? 'text-brand-800' : 'text-surface-700')}>
+              <span
+                className={cn(
+                  'block text-body',
+                  isDragActive ? 'text-brand-800' : 'text-surface-700'
+                )}
+              >
                 {isDragActive ? 'Drop the file here…' : 'Drag and drop a file, or click to select'}
-              </p>
-              <p className="text-xs text-surface-500 mt-1.5">PDF, Word, Excel, Images, CSV, Text</p>
-            </>
+              </span>
+              <span className="block text-xs text-surface-500 mt-1.5">
+                PDF, Word, Excel, Images, CSV, Text, JSON
+              </span>
+            </button>
           )}
         </div>
 
@@ -617,14 +642,14 @@ function UploadModal({
           <Input
             id="ev-title"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => setCustomTitle(e.target.value)}
             placeholder="Evidence title"
           />
         </div>
 
         <div>
-          <Label>Type</Label>
-          <Select value={type} onChange={setType} options={UPLOAD_TYPE_OPTS} />
+          <Label htmlFor="ev-type">Type</Label>
+          <Select id="ev-type" value={type} onChange={setType} options={UPLOAD_TYPE_OPTS} />
         </div>
 
         <div>

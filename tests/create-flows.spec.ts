@@ -23,8 +23,10 @@ async function fillSelectByPlaceholder(page: Page, placeholder: string, optionLa
 }
 
 async function selectLabeled(page: Page, label: string, optionLabel: RegExp) {
-  const field = page.locator('label').filter({ hasText: new RegExp(`^${label}`) }).first();
-  await field.getByRole('button').click();
+  await page
+    .getByLabel(new RegExp(`^${label}(?:\\s*\\*)?$`))
+    .first()
+    .click();
   await page.getByRole('option', { name: optionLabel }).first().click();
 }
 
@@ -349,8 +351,7 @@ test.describe('Audit Requests — real create surface', () => {
     await page.getByLabel('Description').fill('Provide the current access review evidence.');
     const responsePromise = page.waitForResponse(
       (response) =>
-        response.url().endsWith('/api/audit-requests') &&
-        response.request().method() === 'POST'
+        response.url().endsWith('/api/audit-requests') && response.request().method() === 'POST'
     );
     await page.getByRole('button', { name: /create request/i }).click();
     const response = await responsePromise;
@@ -364,27 +365,39 @@ test.describe('Custom Dashboards — editor and live widgets', () => {
   test('creates a dashboard and adds a live data widget', async ({ page }) => {
     const dashboardName = `Operations Dashboard ${SUFFIX}`;
     await page.goto('/dashboards');
-    await page.getByRole('button', { name: /create dashboard/i }).first().click();
+    await page
+      .getByRole('button', { name: /create dashboard/i })
+      .first()
+      .click();
     await page.getByLabel('Name').fill(dashboardName);
     const createResponse = page.waitForResponse(
       (response) =>
         response.url().endsWith('/api/dashboards') && response.request().method() === 'POST'
     );
-    await page.getByRole('button', { name: /create dashboard/i }).last().click();
+    await page
+      .getByRole('button', { name: /create dashboard/i })
+      .last()
+      .click();
     const response = await createResponse;
     expect(response.status()).toBe(201);
     const created = (await response.json()) as { id: string };
     await page.locator(`a[href="/dashboards/${created.id}"]`).click();
     await expect(page).toHaveURL(/\/dashboards\/[^/]+$/);
 
-    await page.getByRole('button', { name: /add widget/i }).first().click();
+    await page
+      .getByRole('button', { name: /add widget/i })
+      .first()
+      .click();
     await page.getByLabel('Title').fill(`Control Count ${SUFFIX}`);
     const widgetResponse = page.waitForResponse(
       (response) =>
         /\/api\/dashboards\/[^/]+\/widgets$/.test(new URL(response.url()).pathname) &&
         response.request().method() === 'POST'
     );
-    await page.getByRole('button', { name: /^add widget$/i }).last().click();
+    await page
+      .getByRole('button', { name: /^add widget$/i })
+      .last()
+      .click();
     expect((await widgetResponse).status()).toBe(201);
     await expect(page.getByText(`Control Count ${SUFFIX}`)).toBeVisible();
     await expect(page.getByText('matching records')).toBeVisible();

@@ -58,7 +58,7 @@ describe('MappingsService.importMappings', () => {
   const mockHistoryService = { record: jest.fn() };
   const mockAuditService = { log: jest.fn() };
   const mockStorage = {
-    upload: jest.fn().mockResolvedValue('imports/mappings/org-123/2026/05/17/uuid-file.csv'),
+    upload: jest.fn(),
     download: jest.fn(),
     delete: jest.fn(),
     exists: jest.fn(),
@@ -69,6 +69,8 @@ describe('MappingsService.importMappings', () => {
   };
 
   beforeEach(async () => {
+    // A skipped lookup can leave a mockResolvedValueOnce queued for the next test.
+    jest.resetAllMocks();
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         MappingsService,
@@ -80,7 +82,6 @@ describe('MappingsService.importMappings', () => {
     }).compile();
 
     service = module.get<MappingsService>(MappingsService);
-    jest.clearAllMocks();
 
     // Default catalog so most tests don't have to set this up.
     mockPrismaService.framework.findMany.mockResolvedValue([SYSTEM_FRAMEWORK]);
@@ -177,7 +178,6 @@ describe('MappingsService.importMappings', () => {
   describe('error rows', () => {
     it('unknown framework_code becomes a row error', async () => {
       mockPrismaService.framework.findMany.mockResolvedValueOnce([]); // catalog empty
-      mockPrismaService.frameworkRequirement.findMany.mockResolvedValueOnce([]);
       mockPrismaService.control.findMany.mockResolvedValueOnce([CTL_AC001]);
 
       const csv = Buffer.from(
@@ -190,6 +190,7 @@ describe('MappingsService.importMappings', () => {
       expect(result.errors).toHaveLength(1);
       expect(result.errors[0].message).toMatch(/unknown framework code: bogus:0/);
       expect(result.rows[0].status).toBe('error');
+      expect(mockPrismaService.frameworkRequirement.findMany).not.toHaveBeenCalled();
     });
 
     it('unknown requirement_ref in known framework becomes a row error', async () => {

@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsArray, IsBoolean, IsEnum } from 'class-validator';
+import { IsString, IsOptional, IsArray, IsBoolean, IsEnum, Matches } from 'class-validator';
 import { KnowledgeBaseCategory, KnowledgeBaseStatus } from '@prisma/client';
 
 export class CreateKnowledgeBaseDto {
@@ -10,6 +10,7 @@ export class CreateKnowledgeBaseDto {
   category: KnowledgeBaseCategory;
 
   @IsString()
+  @Matches(/\S/)
   title: string;
 
   @IsString()
@@ -17,9 +18,11 @@ export class CreateKnowledgeBaseDto {
   question?: string;
 
   @IsString()
+  @Matches(/\S/)
   answer: string;
 
   @IsArray()
+  @IsString({ each: true })
   @IsOptional()
   tags?: string[];
 

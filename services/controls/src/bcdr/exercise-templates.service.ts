@@ -117,18 +117,18 @@ export class ExerciseTemplatesService {
     // Create clone
     const result = await this.prisma.$queryRaw<any[]>`
       INSERT INTO bcdr_exercise_templates (
-        organization_id, template_id, title, description,
+        id, updated_at, organization_id, template_id, title, description,
         category, scenario_type, scenario_narrative,
         discussion_questions, injects, expected_decisions,
         facilitator_notes, estimated_duration_minutes, participant_roles,
         is_global, tags, created_by
       ) VALUES (
-        ${organizationId}, ${newTemplateId}, ${template.title + ' (Copy)'},
+        gen_random_uuid()::text, NOW(), ${organizationId}, ${newTemplateId}, ${template.title + ' (Copy)'},
         ${template.description}, ${template.category}, ${template.scenario_type},
-        ${template.scenario_narrative}, ${template.discussion_questions}::jsonb,
-        ${template.injects}::jsonb, ${template.expected_decisions}::jsonb,
+        ${template.scenario_narrative}, ${JSON.stringify(template.discussion_questions)}::jsonb,
+        ${JSON.stringify(template.injects)}::jsonb, ${JSON.stringify(template.expected_decisions)}::jsonb,
         ${template.facilitator_notes}, ${template.estimated_duration_minutes},
-        ${template.participant_roles}::jsonb, false, ${template.tags}::text[],
+        ${JSON.stringify(template.participant_roles)}::jsonb, false, ${template.tags}::text[],
         ${userId}
       )
       RETURNING *
@@ -175,13 +175,13 @@ export class ExerciseTemplatesService {
 
     const result = await this.prisma.$queryRaw<any[]>`
       INSERT INTO bcdr_exercise_templates (
-        organization_id, template_id, title, description,
+        id, updated_at, organization_id, template_id, title, description,
         category, scenario_type, scenario_narrative,
         discussion_questions, injects, expected_decisions,
         facilitator_notes, estimated_duration_minutes, participant_roles,
         is_global, tags, created_by
       ) VALUES (
-        ${organizationId}, ${dto.templateId}, ${dto.title},
+        gen_random_uuid()::text, NOW(), ${organizationId}, ${dto.templateId}, ${dto.title},
         ${dto.description || null}, ${dto.category}, ${dto.scenarioType},
         ${dto.scenarioNarrative}, ${JSON.stringify(dto.discussionQuestions)}::jsonb,
         ${dto.injects ? JSON.stringify(dto.injects) : null}::jsonb,
@@ -235,13 +235,13 @@ export class ExerciseTemplatesService {
 
     const result = await this.prisma.$queryRaw<any[]>`
       INSERT INTO bcdr_exercise_templates (
-        organization_id, template_id, title, description,
+        id, updated_at, organization_id, template_id, title, description,
         category, scenario_type, scenario_narrative,
         discussion_questions, facilitator_notes,
         estimated_duration_minutes,
         is_global, tags, created_by
       ) VALUES (
-        ${organizationId}, ${templateId}, ${title},
+        gen_random_uuid()::text, NOW(), ${organizationId}, ${templateId}, ${title},
         ${'Template created from DR test: ' + test.name},
         'infrastructure', ${test.test_type},
         ${test.scope_description || 'Scenario based on previous test'},
@@ -294,11 +294,13 @@ export class ExerciseTemplatesService {
       SET 
         updated_at = NOW(),
         title = COALESCE(${dto.title ?? null}, title),
+        category = COALESCE(${dto.category ?? null}, category),
+        scenario_type = COALESCE(${dto.scenarioType ?? null}, scenario_type),
         description = CASE WHEN ${dto.description !== undefined} THEN ${dto.description ?? null} ELSE description END,
         scenario_narrative = COALESCE(${dto.scenarioNarrative ?? null}, scenario_narrative),
         discussion_questions = CASE WHEN ${dto.discussionQuestions !== undefined} THEN ${dto.discussionQuestions ? JSON.stringify(dto.discussionQuestions) : null}::jsonb ELSE discussion_questions END,
         facilitator_notes = CASE WHEN ${dto.facilitatorNotes !== undefined} THEN ${dto.facilitatorNotes ?? null} ELSE facilitator_notes END,
-        estimated_duration_minutes = COALESCE(${dto.estimatedDuration ?? null}, estimated_duration_minutes),
+        estimated_duration_minutes = CASE WHEN ${dto.estimatedDuration !== undefined} THEN ${dto.estimatedDuration ?? null}::integer ELSE estimated_duration_minutes END,
         tags = COALESCE(${dto.tags ?? null}::text[], tags)
       WHERE id = ${id}
         AND organization_id = ${organizationId}
@@ -381,13 +383,13 @@ export class ExerciseTemplatesService {
       try {
         await this.prisma.$queryRaw`
           INSERT INTO bcdr_exercise_templates (
-            id, template_id, title, description,
+            id, updated_at, template_id, title, description,
             category, scenario_type, scenario_narrative,
             discussion_questions, injects, expected_decisions,
             facilitator_notes, estimated_duration_minutes, participant_roles,
             is_global, is_active, tags
           ) VALUES (
-            ${template.id}, ${template.templateId}, ${template.title},
+            ${template.id}, NOW(), ${template.templateId}, ${template.title},
             ${template.description}, ${template.category}, ${template.scenarioType},
             ${template.scenarioNarrative},
             ${JSON.stringify(template.discussionQuestions)}::jsonb,
@@ -413,7 +415,7 @@ export class ExerciseTemplatesService {
    */
   async getCategories(organizationId: string) {
     const categories = await this.prisma.$queryRaw<any[]>`
-      SELECT category, COUNT(*) as count
+      SELECT category, COUNT(*)::integer as count
       FROM bcdr_exercise_templates
       WHERE (organization_id = ${organizationId} OR is_global = true)
         AND is_active = true

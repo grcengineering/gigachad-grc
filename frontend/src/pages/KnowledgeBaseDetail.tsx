@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { ArrowLeftIcon, PencilIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { knowledgeBaseApi } from '@/lib/api';
+import { trustError } from '@/lib/trust';
 import { Button, Badge, Dialog, Input, Select, Textarea } from '@/components/ui';
 import toast from 'react-hot-toast';
 
@@ -21,7 +22,7 @@ interface KnowledgeEntry {
 }
 
 const CATEGORIES = ['security', 'privacy', 'compliance', 'technical', 'operational'];
-const STATUSES = ['draft', 'pending', 'approved', 'archived'];
+const STATUSES = ['draft', 'approved', 'archived'];
 
 const CATEGORY_OPTIONS = CATEGORIES.map((cat) => ({
   value: cat,
@@ -44,6 +45,10 @@ function statusBadgeVariant(status: EntryStatus): 'success' | 'warning' | 'neutr
 
 export default function KnowledgeBaseDetail() {
   const { id } = useParams<{ id: string }>();
+  return <KnowledgeEntryPage id={id!} key={id} />;
+}
+
+function KnowledgeEntryPage({ id }: { id: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -61,10 +66,16 @@ export default function KnowledgeBaseDetail() {
   });
   const [tagInput, setTagInput] = useState('');
 
-  const { data: entry, isLoading } = useQuery({
+  const {
+    data: entry,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery<KnowledgeEntry>({
     queryKey: ['knowledge-base', id],
     queryFn: async () => {
-      const response = await knowledgeBaseApi.get(id!);
+      const response = await knowledgeBaseApi.get(id);
+      if (response.data?.id !== id) throw new Error('Invalid knowledge entry');
       return response.data;
     },
     enabled: id !== 'new',
@@ -81,44 +92,62 @@ export default function KnowledgeBaseDetail() {
       const response = await knowledgeBaseApi.create(data);
       return response.data;
     },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['knowledge-base'] });
-      navigate(`/knowledge-base/${data.id}`);
+    onSuccess: async (data) => {
+      await queryClient.invalidateQueries({ queryKey: ['knowledge-base'] });
+      if (!data?.id)
+        return void toast.error(
+          'Could not confirm entry creation. Check the list before retrying.'
+        );
+      navigate(`/knowledge-base/${data.id}`, { replace: true });
     },
+    onError: (error) => toast.error(trustError(error, 'Could not create entry.')),
   });
 
   const updateMutation = useMutation({
     mutationFn: async (data: Partial<KnowledgeEntry>) => {
-      const response = await knowledgeBaseApi.update(id!, data);
+      const response = await knowledgeBaseApi.update(id, data);
+      if (response.data?.id !== id) throw new Error('Invalid knowledge entry');
       return response.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['knowledge-base'] });
-      queryClient.invalidateQueries({ queryKey: ['knowledge-base', id] });
+    onSuccess: async (data) => {
+      queryClient.setQueryData(['knowledge-base', id], data);
+      await queryClient.invalidateQueries({ queryKey: ['knowledge-base'], exact: true });
+      setTagInput('');
       setEditing(false);
     },
+    onError: (error) => toast.error(trustError(error, 'Could not save entry.')),
   });
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
-      await knowledgeBaseApi.delete(id!);
+      await knowledgeBaseApi.delete(id);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['knowledge-base'] });
-      navigate('/knowledge-base');
+      queryClient.invalidateQueries({ queryKey: ['knowledge-base'], refetchType: 'none' });
+      navigate('/knowledge-base', { replace: true });
     },
+    onError: (error) => toast.error(trustError(error, 'Could not delete entry.')),
   });
 
   const handleSave = async () => {
-    if (!formData.title || !formData.answer || !formData.category) {
+    if (!formData.title?.trim() || !formData.answer?.trim() || !formData.category) {
       toast.error('Please fill in all required fields');
       return;
     }
-    if (id === 'new') {
-      createMutation.mutate(formData);
-    } else {
-      updateMutation.mutate(formData);
-    }
+    // The detail response includes relations and audit fields that are not editable.
+    const { title, category, question, answer, framework, tags, status, isPublic } = formData;
+    const payload = {
+      title: title.trim(),
+      category,
+      question,
+      answer,
+      framework,
+      tags,
+      status,
+      isPublic,
+    };
+    if (id === 'new') createMutation.mutate(payload);
+    else updateMutation.mutate(payload);
   };
 
   const handleAddTag = () => {
@@ -132,6 +161,12 @@ export default function KnowledgeBaseDetail() {
     setFormData((prev) => ({ ...prev, tags: prev.tags?.filter((t) => t !== tag) || [] }));
   };
 
+  if (isError)
+    return (
+      <div role="alert">
+        Could not load entry. <Button onClick={() => refetch()}>Try again</Button>
+      </div>
+    );
   if (isLoading && id !== 'new') {
     return (
       <div className="flex items-center justify-center h-64">
@@ -142,9 +177,10 @@ export default function KnowledgeBaseDetail() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-4 min-w-0 break-words">
           <button
+            aria-label="Back to knowledge base"
             onClick={() => navigate('/knowledge-base')}
             className="p-2 text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-lg transition-colors"
           >
@@ -185,6 +221,7 @@ export default function KnowledgeBaseDetail() {
               Title <span className="text-red-600">*</span>
             </label>
             <Input
+              aria-label="Title"
               value={formData.title}
               onChange={(e) => setFormData((prev) => ({ ...prev, title: e.target.value }))}
               placeholder="e.g., Data Encryption at Rest"
@@ -223,6 +260,7 @@ export default function KnowledgeBaseDetail() {
               Answer <span className="text-red-600">*</span>
             </label>
             <Textarea
+              aria-label="Answer"
               value={formData.answer}
               onChange={(e) => setFormData((prev) => ({ ...prev, answer: e.target.value }))}
               rows={6}
@@ -254,6 +292,7 @@ export default function KnowledgeBaseDetail() {
                   <Badge key={index} variant="neutral" capitalize={false} className="gap-1">
                     {tag}
                     <button
+                      aria-label={`Remove tag ${tag}`}
                       type="button"
                       onClick={() => handleRemoveTag(tag)}
                       className="hover:text-red-600 transition-colors"
@@ -295,6 +334,7 @@ export default function KnowledgeBaseDetail() {
                 } else {
                   setEditing(false);
                   setFormData(entry || {});
+                  setTagInput('');
                 }
               }}
               disabled={createMutation.isPending || updateMutation.isPending}

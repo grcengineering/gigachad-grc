@@ -2,6 +2,13 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { risksApi } from '../lib/api';
+import {
+  categoryLabel,
+  notifyRiskError,
+  RISK_CATEGORIES,
+  RISK_LEVELS,
+  riskStatusParams,
+} from '@/lib/riskUi';
 import { RiskDrawer, type RiskItem } from '@/components/RiskDrawer';
 import { AlertTriangle, Plus, Search, BarChart3, Shield, Clock, Target, X } from 'lucide-react';
 import {
@@ -56,29 +63,16 @@ interface RiskListResponse {
   limit: number;
 }
 
-const CATEGORY_OPTS = [
-  { value: 'operational', label: 'Operational' },
-  { value: 'strategic', label: 'Strategic' },
-  { value: 'compliance', label: 'Compliance' },
-  { value: 'security', label: 'Security' },
-  { value: 'financial', label: 'Financial' },
-];
-
 const STATUS_OPTS = [
+  { value: 'open', label: 'Open' },
+  { value: 'in_treatment', label: 'In Treatment' },
+  { value: 'mitigated', label: 'Mitigated' },
+  { value: 'mitigated_this_month', label: 'Mitigated This Month' },
   { value: 'risk_identified', label: 'Identified' },
   { value: 'not_a_risk', label: 'Not a Risk' },
   { value: 'actual_risk', label: 'Validated' },
   { value: 'risk_analysis_in_progress', label: 'Analysis In Progress' },
   { value: 'risk_analyzed', label: 'Analyzed' },
-];
-
-const RISK_LEVEL_OPTS = [
-  { value: 'very_low', label: 'Very Low' },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-  { value: 'very_high', label: 'Very High' },
-  { value: 'critical', label: 'Critical' },
 ];
 
 const RISK_LEVEL_DOT: Record<string, string> = {
@@ -87,7 +81,6 @@ const RISK_LEVEL_DOT: Record<string, string> = {
   medium: 'bg-amber-500',
   high: 'bg-orange-500',
   very_high: 'bg-red-600',
-  critical: 'bg-red-500',
 };
 
 const SOURCE_OPTS = [
@@ -97,14 +90,6 @@ const SOURCE_OPTS = [
   { value: 'ad_hoc_discovery', label: 'Ad Hoc Discovery' },
   { value: 'incident_response', label: 'Incident Response' },
   { value: 'policy_exception', label: 'Policy Exception' },
-];
-
-const INITIAL_SEVERITY_OPTS = [
-  { value: 'very_low', label: 'Very Low' },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-  { value: 'very_high', label: 'Very High' },
 ];
 
 const STATUS_VARIANT: Record<
@@ -124,6 +109,14 @@ const STATUS_VARIANT: Record<
 };
 
 const PAGE_SIZE = 25;
+const EMPTY_RISK = {
+  title: '',
+  description: '',
+  category: 'security',
+  source: 'employee_reporting',
+  initialSeverity: 'medium',
+  tags: [] as string[],
+};
 
 function StatCard({
   icon,
@@ -170,20 +163,32 @@ export default function Risks() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [drawerRisk, setDrawerRisk] = useState<RiskItem | null>(null);
 
-  const [newRisk, setNewRisk] = useState({
-    title: '',
-    description: '',
-    source: 'employee_reporting',
-    initialSeverity: 'medium',
-    tags: [] as string[],
+  const details = useQuery<RiskItem>({
+    queryKey: ['risks', drawerRisk?.id],
+    queryFn: () => risksApi.get(drawerRisk!.id).then((res) => res.data),
+    enabled: !!drawerRisk,
   });
+  const [newRisk, setNewRisk] = useState(EMPTY_RISK);
   const [tagInput, setTagInput] = useState('');
+  const closeCreate = () => {
+    setShowCreateModal(false);
+    setNewRisk(EMPTY_RISK);
+    setTagInput('');
+    if (searchParams.has('create')) {
+      const params = new URLSearchParams(searchParams);
+      params.delete('create');
+      setSearchParams(params, { replace: true });
+    }
+  };
 
   const filters = {
     search: searchParams.get('search') || '',
     category: searchParams.get('category') || '',
     status: searchParams.get('status') || '',
-    riskLevel: searchParams.get('riskLevel') || '',
+    riskLevel:
+      searchParams.get('riskLevel') === 'critical'
+        ? 'very_high'
+        : searchParams.get('riskLevel') || '',
     page: parseInt(searchParams.get('page') || '1', 10),
   };
 
@@ -201,13 +206,13 @@ export default function Risks() {
     setSearchParams(params);
   };
 
-  const { data, isLoading } = useQuery<RiskListResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<RiskListResponse>({
     queryKey: ['risks', filters],
     queryFn: async () => {
       const params: Record<string, string | number> = { page: filters.page, limit: PAGE_SIZE };
       if (filters.search) params.search = filters.search;
       if (filters.category) params.category = filters.category;
-      if (filters.status) params.status = filters.status;
+      Object.assign(params, riskStatusParams(filters.status));
       if (filters.riskLevel) params.riskLevel = filters.riskLevel;
       const response = await risksApi.list(params);
       return response.data;
@@ -224,20 +229,18 @@ export default function Risks() {
 
   const createMutation = useMutation({
     mutationFn: async (payload: typeof newRisk) => {
-      const response = await risksApi.create(payload);
+      const response = await risksApi.create({
+        ...payload,
+        title: payload.title.trim(),
+        description: payload.description.trim(),
+      });
       return response.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['risks'] });
-      setShowCreateModal(false);
-      setNewRisk({
-        title: '',
-        description: '',
-        source: 'employee_reporting',
-        initialSeverity: 'medium',
-        tags: [],
-      });
+      closeCreate();
     },
+    onError: notifyRiskError,
   });
 
   const handleAddTag = () => {
@@ -258,7 +261,7 @@ export default function Risks() {
       onClear: () => updateFilter('search', ''),
     });
   if (filters.category) {
-    const l = CATEGORY_OPTS.find((o) => o.value === filters.category)?.label ?? filters.category;
+    const l = categoryLabel(filters.category);
     activeFilters.push({
       key: 'category',
       label: `Category: ${l}`,
@@ -274,8 +277,7 @@ export default function Risks() {
     });
   }
   if (filters.riskLevel) {
-    const l =
-      RISK_LEVEL_OPTS.find((o) => o.value === filters.riskLevel)?.label ?? filters.riskLevel;
+    const l = RISK_LEVELS.find((o) => o.value === filters.riskLevel)?.label ?? filters.riskLevel;
     activeFilters.push({
       key: 'riskLevel',
       label: `Level: ${l}`,
@@ -311,7 +313,7 @@ export default function Risks() {
       header: 'Category',
       mobileLabel: 'Category',
       cell: ({ row }) => (
-        <span className="capitalize text-surface-700">{row.original.category}</span>
+        <span className="text-surface-700">{categoryLabel(row.original.category)}</span>
       ),
     },
     {
@@ -436,11 +438,7 @@ export default function Risks() {
           <StatCard
             icon={<Shield className="h-5 w-5" />}
             label="Mitigated"
-            value={
-              dashboard.byStatus?.find(
-                (s: { status: string; count: number }) => s.status === 'mitigated'
-              )?.count ?? 0
-            }
+            value={dashboard.mitigated ?? 0}
             tone="emerald"
             active={filters.status === 'mitigated'}
             onClick={() =>
@@ -469,7 +467,7 @@ export default function Risks() {
           placeholder="All Categories"
           value={filters.category}
           onChange={(v) => updateFilter('category', v)}
-          options={CATEGORY_OPTS}
+          options={RISK_CATEGORIES}
           clearable
         />
         <Select
@@ -490,44 +488,56 @@ export default function Risks() {
           placeholder="All Risk Levels"
           value={filters.riskLevel}
           onChange={(v) => updateFilter('riskLevel', v)}
-          options={RISK_LEVEL_OPTS}
+          options={RISK_LEVELS}
           clearable
         />
       </FilterBar>
 
-      <DataTable
-        data={risks}
-        columns={columns}
-        loading={isLoading}
-        getRowId={(r) => r.id}
-        onRowClick={(r) => setDrawerRisk(r)}
-        emptyState={
-          <EmptyState
-            icon={<AlertTriangle className="h-8 w-8" />}
-            title="No risks found"
-            description={
-              activeFilters.length
-                ? 'Try clearing your filters to see all risks.'
-                : 'Create your first risk to get started tracking organizational risk.'
-            }
-            action={
-              activeFilters.length ? (
-                <Button variant="outline" size="sm" onClick={clearAllFilters}>
-                  Clear filters
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  leftIcon={<Plus className="h-4 w-4" />}
-                  onClick={() => setShowCreateModal(true)}
-                >
-                  Add Risk
-                </Button>
-              )
-            }
-          />
-        }
-      />
+      {isError ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3">
+          Unable to load risks. Check the filters or try again.
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            Retry
+          </Button>
+          <Button variant="ghost" size="sm" onClick={clearAllFilters}>
+            Clear filters
+          </Button>
+        </div>
+      ) : (
+        <DataTable
+          data={risks}
+          columns={columns}
+          loading={isLoading}
+          getRowId={(r) => r.id}
+          onRowClick={(r) => setDrawerRisk(r)}
+          emptyState={
+            <EmptyState
+              icon={<AlertTriangle className="h-8 w-8" />}
+              title="No risks found"
+              description={
+                activeFilters.length
+                  ? 'Try clearing your filters to see all risks.'
+                  : 'Create your first risk to get started tracking organizational risk.'
+              }
+              action={
+                activeFilters.length ? (
+                  <Button variant="outline" size="sm" onClick={clearAllFilters}>
+                    Clear filters
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    leftIcon={<Plus className="h-4 w-4" />}
+                    onClick={() => setShowCreateModal(true)}
+                  >
+                    Add Risk
+                  </Button>
+                )
+              }
+            />
+          }
+        />
+      )}
 
       {total > PAGE_SIZE && (
         <div className="flex items-center justify-between text-xs text-surface-500">
@@ -559,23 +569,29 @@ export default function Risks() {
         </div>
       )}
 
-      <RiskDrawer risk={drawerRisk} open={!!drawerRisk} onClose={() => setDrawerRisk(null)} />
+      <RiskDrawer
+        risk={details.data ?? drawerRisk}
+        open={!!drawerRisk}
+        loading={details.isLoading}
+        failed={details.isError}
+        onClose={() => setDrawerRisk(null)}
+      />
 
       <Dialog
-        open={showCreateModal}
-        onClose={() => setShowCreateModal(false)}
+        open={showCreateModal || searchParams.get('create') === 'true'}
+        onClose={closeCreate}
         title="Create new risk"
         description="Capture a risk for assessment and treatment."
         size="lg"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setShowCreateModal(false)}>
+            <Button variant="ghost" onClick={closeCreate}>
               Cancel
             </Button>
             <Button
               loading={createMutation.isPending}
               onClick={() => createMutation.mutate(newRisk)}
-              disabled={!newRisk.title || !newRisk.description}
+              disabled={!newRisk.title.trim() || !newRisk.description.trim()}
             >
               Create Risk
             </Button>
@@ -589,6 +605,7 @@ export default function Risks() {
             </Label>
             <Input
               id="risk-title"
+              required
               value={newRisk.title}
               onChange={(e) => setNewRisk((prev) => ({ ...prev, title: e.target.value }))}
               placeholder="e.g., Data breach from unauthorized access"
@@ -601,6 +618,7 @@ export default function Risks() {
             </Label>
             <Textarea
               id="risk-description"
+              required
               value={newRisk.description}
               onChange={(e) => setNewRisk((prev) => ({ ...prev, description: e.target.value }))}
               rows={3}
@@ -608,7 +626,15 @@ export default function Risks() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div>
+            <Label>Category</Label>
+            <Select
+              value={newRisk.category}
+              onChange={(category) => setNewRisk((prev) => ({ ...prev, category }))}
+              options={RISK_CATEGORIES}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <Label required>Source</Label>
               <Select
@@ -622,7 +648,7 @@ export default function Risks() {
               <Select
                 value={newRisk.initialSeverity}
                 onChange={(v) => setNewRisk((prev) => ({ ...prev, initialSeverity: v }))}
-                options={INITIAL_SEVERITY_OPTS}
+                options={RISK_LEVELS}
               />
             </div>
           </div>

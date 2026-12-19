@@ -1,4 +1,5 @@
 import { IsString, IsOptional, IsBoolean, IsDateString, IsArray } from 'class-validator';
+import { Transform } from 'class-transformer';
 
 export class CreateCalendarEventDto {
   @IsString()
@@ -159,5 +160,9 @@ export class CalendarEventFilterDto {
 
   @IsBoolean()
   @IsOptional()
+  @Transform(({ obj, key }) => {
+    const raw = obj[key];
+    return raw === 'false' ? false : raw === 'true' ? true : raw;
+  })
   includeAutomated?: boolean; // Include events from policies, audits, etc.
 }

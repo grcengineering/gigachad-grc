@@ -1,12 +1,22 @@
-import { IsString, IsOptional, IsDateString, IsArray, IsObject, IsEnum } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsDateString,
+  IsArray,
+  IsObject,
+  IsEnum,
+  IsEmail,
+  Matches,
+} from 'class-validator';
 import { Priority, QuestionnaireStatus } from '@prisma/client';
 
 export class UpdateQuestionnaireDto {
   @IsString()
+  @Matches(/\S/)
   @IsOptional()
   requesterName?: string;
 
-  @IsString()
+  @IsEmail()
   @IsOptional()
   requesterEmail?: string;
 
@@ -15,6 +25,7 @@ export class UpdateQuestionnaireDto {
   company?: string;
 
   @IsString()
+  @Matches(/\S/)
   @IsOptional()
   title?: string;
 
@@ -30,9 +41,9 @@ export class UpdateQuestionnaireDto {
   @IsOptional()
   priority?: Priority;
 
-  @IsDateString()
+  @IsDateString({ strict: true })
   @IsOptional()
-  dueDate?: string;
+  dueDate?: string | null;
 
   @IsDateString()
   @IsOptional()

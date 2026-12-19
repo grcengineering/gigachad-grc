@@ -1,8 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Save } from 'lucide-react';
 import api from '@/lib/api';
+import {
+  auditTypes,
+  auditStatuses,
+  invalidateAudits,
+  scheduleError,
+  type AuditFields,
+} from '@/lib/audits';
+import { dateInputValue } from '@/lib/date';
 import {
   Button,
   Card,
@@ -17,92 +25,76 @@ import {
   Textarea,
 } from '@/components/ui';
 
-const AUDIT_TYPE_OPTIONS = [
-  { value: 'internal', label: 'Internal' },
-  { value: 'external', label: 'External' },
-  { value: 'certification', label: 'Certification' },
-  { value: 'regulatory', label: 'Regulatory' },
-  { value: 'internal_review', label: 'Internal Review' },
-];
-
-interface AuditFormState {
-  auditType: string;
-  name: string;
-  framework: string;
-  scope: string;
-  plannedStartDate: string;
-  plannedEndDate: string;
-  leadAuditor: string;
-  externalFirmName: string;
-  externalFirmContact: string;
-}
-
-const INITIAL_STATE: AuditFormState = {
-  auditType: 'internal',
-  name: '',
-  framework: '',
-  scope: '',
-  plannedStartDate: '',
-  plannedEndDate: '',
-  leadAuditor: '',
-  externalFirmName: '',
-  externalFirmContact: '',
-};
-
 interface FieldErrors {
   name?: string;
   auditType?: string;
-  plannedEndDate?: string;
   externalFirmName?: string;
 }
 
-export default function AuditNew() {
+export default function AuditNew({
+  audit,
+  onClose,
+}: {
+  audit?: AuditFields;
+  onClose?: () => void;
+}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const [form, setForm] = useState<AuditFormState>(INITIAL_STATE);
+  const [form, setForm] = useState(() => ({
+    auditType: audit?.auditType ?? 'internal',
+    status: audit?.status ?? 'planning',
+    name: audit?.name ?? '',
+    description: audit?.description ?? '',
+    framework: audit?.framework ?? '',
+    scope: audit?.scope ?? '',
+    plannedStartDate: dateInputValue(audit?.plannedStartDate),
+    plannedEndDate: dateInputValue(audit?.plannedEndDate),
+    leadAuditor: audit?.leadAuditorId ?? '',
+    externalFirmName: audit?.auditFirm ?? '',
+    externalFirmContact: audit?.externalLeadName ?? '',
+    externalLeadEmail: audit?.externalLeadEmail ?? '',
+  }));
   const [errors, setErrors] = useState<FieldErrors>({});
 
-  const showExternalFields = form.auditType === 'external';
+  const externalType = form.auditType === 'external';
+  const showExternalFields =
+    externalType || (audit?.auditType === form.auditType && audit.isExternal);
 
-  const dateError = useMemo(() => {
-    if (!form.plannedStartDate || !form.plannedEndDate) return undefined;
-    if (form.plannedEndDate < form.plannedStartDate) {
-      return 'End date must be on or after start date.';
-    }
-    return undefined;
-  }, [form.plannedStartDate, form.plannedEndDate]);
+  const dateError = scheduleError(form.plannedStartDate, form.plannedEndDate);
 
-  const setField = <K extends keyof AuditFormState>(key: K, value: AuditFormState[K]) => {
+  const setField = (key: keyof typeof form, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
     if (errors[key as keyof FieldErrors]) {
       setErrors((prev) => ({ ...prev, [key]: undefined }));
     }
   };
 
-  const createMutation = useMutation({
+  const save = useMutation({
     mutationFn: async (payload: Record<string, unknown>) => {
-      const res = await api.post('/api/audits', payload);
+      const res = audit
+        ? await api.patch(`/api/audits/${audit.id}`, payload)
+        : await api.post('/api/audits', payload);
       return res.data as { id: string };
     },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['audits'] });
-      navigate(`/audits/${data.id}`);
+    onSuccess: async (data) => {
+      await invalidateAudits(queryClient);
+      if (onClose) onClose();
+      else navigate(`/audits/${data.id}`);
     },
   });
 
-  const submitting = createMutation.isPending;
+  const submitting = save.isPending;
 
   const validate = (): boolean => {
     const next: FieldErrors = {};
     if (!form.name.trim()) next.name = 'Audit name is required.';
     if (!form.auditType) next.auditType = 'Audit type is required.';
-    if (dateError) next.plannedEndDate = dateError;
-    if (showExternalFields && !form.externalFirmName.trim()) {
+    if (externalType && !form.externalFirmName.trim()) {
       next.externalFirmName = 'External firm name is required for external audits.';
     }
     setErrors(next);
-    return Object.keys(next).length === 0;
+    return !dateError && Object.keys(next).length === 0;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -110,25 +102,30 @@ export default function AuditNew() {
     if (submitting) return;
     if (!validate()) return;
 
-    const payload: Record<string, unknown> = {
-      auditType: form.auditType,
+    const empty = audit ? null : undefined;
+    const clearExternal = audit?.isExternal || audit?.auditType === 'external' ? null : undefined;
+    save.mutate({
+      auditType: audit?.auditType === form.auditType ? undefined : form.auditType,
+      status: audit && form.status !== audit.status ? form.status : undefined,
       name: form.name.trim(),
-      framework: form.framework.trim() || undefined,
-      scope: form.scope.trim() || undefined,
-      plannedStartDate: form.plannedStartDate || undefined,
-      plannedEndDate: form.plannedEndDate || undefined,
-      leadAuditor: form.leadAuditor.trim() || undefined,
+      description: form.description.trim() || empty,
+      framework: form.framework.trim() || empty,
+      scope: form.scope.trim() || empty,
+      plannedStartDate: form.plannedStartDate || empty,
+      plannedEndDate: form.plannedEndDate || empty,
+      leadAuditorId: form.leadAuditor.trim() || empty,
       isExternal: showExternalFields,
-    };
-    if (showExternalFields) {
-      payload.externalFirmName = form.externalFirmName.trim() || undefined;
-      payload.externalFirmContact = form.externalFirmContact.trim() || undefined;
-    }
-
-    createMutation.mutate(payload);
+      auditFirm: showExternalFields ? form.externalFirmName.trim() || empty : clearExternal,
+      externalLeadName: showExternalFields
+        ? form.externalFirmContact.trim() || empty
+        : clearExternal,
+      externalLeadEmail: showExternalFields
+        ? form.externalLeadEmail.trim() || empty
+        : clearExternal,
+    });
   };
 
-  const submitError = createMutation.error as {
+  const submitError = save.error as {
     response?: { data?: { message?: string } };
     message?: string;
   } | null;
@@ -144,7 +141,10 @@ export default function AuditNew() {
         Back to Audits
       </Link>
 
-      <PageHeader title="New Audit" description="Create a new compliance audit engagement." />
+      <PageHeader
+        title={audit ? 'Edit Audit' : 'New Audit'}
+        description={audit ? audit.name : 'Create a new compliance audit engagement.'}
+      />
 
       <form onSubmit={handleSubmit} className="space-y-5">
         <Card>
@@ -153,17 +153,24 @@ export default function AuditNew() {
           </CardHeader>
           <CardBody density="comfy" className="space-y-4">
             <div>
-              <Label htmlFor="auditType" required>
-                Audit Type
-              </Label>
               <Select
+                label="Audit Type"
+                required
                 value={form.auditType}
                 onChange={(v) => setField('auditType', v)}
-                options={AUDIT_TYPE_OPTIONS}
+                options={auditTypes}
                 invalid={!!errors.auditType}
               />
               {errors.auditType && <FieldHint error>{errors.auditType}</FieldHint>}
             </div>
+            {audit && (
+              <Select
+                label="Status"
+                value={form.status}
+                options={auditStatuses}
+                onChange={(value) => setField('status', value)}
+              />
+            )}
             <div>
               <Label htmlFor="name" required>
                 Audit Name
@@ -188,6 +195,12 @@ export default function AuditNew() {
                 onChange={(e) => setField('framework', e.target.value)}
               />
             </div>
+            <Textarea
+              label="Description"
+              rows={3}
+              value={form.description}
+              onChange={(e) => setField('description', e.target.value)}
+            />
             <div>
               <Label htmlFor="scope">Scope</Label>
               <Textarea
@@ -223,11 +236,9 @@ export default function AuditNew() {
                   type="date"
                   value={form.plannedEndDate}
                   onChange={(e) => setField('plannedEndDate', e.target.value)}
-                  invalid={!!(errors.plannedEndDate || dateError)}
+                  invalid={!!dateError}
                 />
-                {(errors.plannedEndDate || dateError) && (
-                  <FieldHint error>{errors.plannedEndDate ?? dateError}</FieldHint>
-                )}
+                {dateError && <FieldHint error>{dateError}</FieldHint>}
               </div>
             </div>
           </CardBody>
@@ -251,7 +262,7 @@ export default function AuditNew() {
             {showExternalFields && (
               <>
                 <div>
-                  <Label htmlFor="externalFirmName" required>
+                  <Label htmlFor="externalFirmName" required={externalType}>
                     External Firm Name
                   </Label>
                   <Input
@@ -271,11 +282,17 @@ export default function AuditNew() {
                   <Input
                     id="externalFirmContact"
                     type="text"
-                    placeholder="Primary contact name or email"
+                    placeholder="Primary contact name"
                     value={form.externalFirmContact}
                     onChange={(e) => setField('externalFirmContact', e.target.value)}
                   />
                 </div>
+                <Input
+                  label="External Firm Email"
+                  type="email"
+                  value={form.externalLeadEmail}
+                  onChange={(e) => setField('externalLeadEmail', e.target.value)}
+                />
               </>
             )}
           </CardBody>
@@ -293,7 +310,7 @@ export default function AuditNew() {
           <Button
             type="button"
             variant="secondary"
-            onClick={() => navigate('/audits')}
+            onClick={onClose ?? (() => navigate('/audits'))}
             disabled={submitting}
           >
             Cancel
@@ -304,7 +321,7 @@ export default function AuditNew() {
             loading={submitting}
             leftIcon={<Save className="h-4 w-4" />}
           >
-            Create Audit
+            {audit ? 'Save Changes' : 'Create Audit'}
           </Button>
         </div>
       </form>

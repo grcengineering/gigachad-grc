@@ -22,9 +22,11 @@ import {
   EmptyState,
 } from '@/components/ui';
 import { riskStatusVariant } from '@/lib/riskStatus';
+import { categoryLabel, RISK_LEVELS } from '@/lib/riskUi';
 
 const LEVEL_BG: Record<string, string> = {
-  critical: 'bg-red-500',
+  very_high: 'bg-red-500',
+  very_low: 'bg-emerald-600',
   high: 'bg-orange-500',
   medium: 'bg-amber-500',
   low: 'bg-emerald-500',
@@ -33,7 +35,7 @@ const LEVEL_BG: Record<string, string> = {
 export default function RiskDashboard() {
   const navigate = useNavigate();
   const { data: dashboard, isLoading } = useQuery({
-    queryKey: ['risk-dashboard'],
+    queryKey: ['risks', 'dashboard'],
     queryFn: () => risksApi.getDashboard().then((r) => r.data),
   });
 
@@ -87,7 +89,7 @@ export default function RiskDashboard() {
         />
         <MetricCard
           title="In Treatment"
-          value={dashboard?.inTreatment || 0}
+          value={dashboard?.mitigationsInProgress || 0}
           icon={<TrendingUp className="h-5 w-5" />}
           tone="cyan"
           onClick={() => navigate('/risks?status=in_treatment')}
@@ -97,7 +99,7 @@ export default function RiskDashboard() {
           value={dashboard?.mitigatedThisMonth || 0}
           icon={<CheckCircle2 className="h-5 w-5" />}
           tone="emerald"
-          onClick={() => navigate('/risks?status=mitigated')}
+          onClick={() => navigate('/risks?status=mitigated_this_month')}
         />
       </div>
 
@@ -108,28 +110,30 @@ export default function RiskDashboard() {
           </CardHeader>
           <CardBody density="comfy">
             <div className="space-y-3">
-              {(['critical', 'high', 'medium', 'low'] as const).map((level) => {
-                const count =
-                  dashboard?.byRiskLevel?.find(
-                    (r: { level: string; count: number }) => r.level === level
-                  )?.count || 0;
-                const total = dashboard?.totalRisks || 1;
-                const percentage = Math.round((count / total) * 100);
-                return (
-                  <div key={level} className="space-y-1">
-                    <div className="flex items-center justify-between text-small">
-                      <span className="text-surface-700 capitalize">{level}</span>
-                      <span className="text-surface-900 font-medium tabular-nums">{count}</span>
+              {RISK_LEVELS.slice()
+                .reverse()
+                .map(({ value: level, label }) => {
+                  const count =
+                    dashboard?.byRiskLevel?.find(
+                      (r: { level: string; count: number }) => r.level === level
+                    )?.count || 0;
+                  const total = dashboard?.totalRisks || 1;
+                  const percentage = Math.round((count / total) * 100);
+                  return (
+                    <div key={level} className="space-y-1">
+                      <div className="flex items-center justify-between text-small">
+                        <span className="text-surface-700">{label}</span>
+                        <span className="text-surface-900 font-medium tabular-nums">{count}</span>
+                      </div>
+                      <div className="h-1.5 bg-surface-100 rounded-full overflow-hidden">
+                        <div
+                          className={cn('h-full transition-all duration-500', LEVEL_BG[level])}
+                          style={{ width: `${percentage}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="h-1.5 bg-surface-100 rounded-full overflow-hidden">
-                      <div
-                        className={cn('h-full transition-all duration-500', LEVEL_BG[level])}
-                        style={{ width: `${percentage}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
             </div>
           </CardBody>
         </Card>
@@ -141,25 +145,23 @@ export default function RiskDashboard() {
           <CardBody density="comfy">
             {dashboard?.byCategory && dashboard.byCategory.length > 0 ? (
               <div className="space-y-2">
-                {dashboard.byCategory
-                  .slice(0, 6)
-                  .map((cat: { category: string; count: number }) => (
-                    <button
-                      key={cat.category}
-                      type="button"
-                      onClick={() =>
-                        navigate(`/risks?category=${encodeURIComponent(cat.category || '')}`)
-                      }
-                      className="w-full flex items-center justify-between px-2.5 py-1.5 bg-surface-50 hover:bg-surface-100 border border-surface-200 rounded transition-colors text-left"
-                    >
-                      <span className="text-small text-surface-700 capitalize">
-                        {cat.category?.replace(/_/g, ' ') || 'Uncategorized'}
-                      </span>
-                      <span className="text-small text-surface-900 font-medium tabular-nums">
-                        {cat.count}
-                      </span>
-                    </button>
-                  ))}
+                {dashboard.byCategory.map((cat: { category: string; count: number }) => (
+                  <button
+                    key={cat.category}
+                    type="button"
+                    onClick={() =>
+                      navigate(`/risks?category=${encodeURIComponent(cat.category || '')}`)
+                    }
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 bg-surface-50 hover:bg-surface-100 border border-surface-200 rounded transition-colors text-left"
+                  >
+                    <span className="text-small text-surface-700 capitalize">
+                      {categoryLabel(cat.category) || 'Uncategorized'}
+                    </span>
+                    <span className="text-small text-surface-900 font-medium tabular-nums">
+                      {cat.count}
+                    </span>
+                  </button>
+                ))}
               </div>
             ) : (
               <EmptyState title="No risks categorized yet" size="sm" />

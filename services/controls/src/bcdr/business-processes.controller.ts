@@ -111,8 +111,18 @@ export class BusinessProcessesController {
   @ApiOperation({ summary: 'Remove a dependency from a process' })
   @ApiParam({ name: 'id', description: 'Business process ID' })
   @ApiParam({ name: 'dependencyId', description: 'Dependency process ID' })
-  async removeDependency(@Param('id') id: string, @Param('dependencyId') dependencyId: string) {
-    return this.processesService.removeDependency(id, dependencyId);
+  async removeDependency(
+    @Param('id') id: string,
+    @Param('dependencyId') dependencyId: string,
+    @CurrentUser() user: UserContext
+  ) {
+    return this.processesService.removeDependency(id, dependencyId, user.organizationId);
+  }
+
+  @Get(':id/vendor-dependencies')
+  @ApiOperation({ summary: 'Review linked vendor recovery objectives and gaps' })
+  async vendorDependencies(@Param('id') id: string, @CurrentUser() user: UserContext) {
+    return this.processesService.getVendorDependencies(id, user.organizationId);
   }
 
   // Assets

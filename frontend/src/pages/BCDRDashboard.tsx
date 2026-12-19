@@ -14,6 +14,7 @@ import {
   Plus,
 } from 'lucide-react';
 import api from '@/lib/api';
+import { formatDateOnly } from '@/lib/date';
 import {
   Badge,
   Button,
@@ -94,6 +95,7 @@ interface VendorGap {
   process_id?: string;
   process_name?: string;
   rto_gap_hours?: number;
+  rpo_gap_hours?: number;
 }
 
 interface PendingAttestation {
@@ -148,7 +150,11 @@ export default function BCDRDashboard() {
     staleTime: 30_000,
   });
 
-  const { data: vendorGaps } = useQuery<VendorGap[]>({
+  const {
+    data: vendorGaps,
+    isError: gapsError,
+    isLoading: gapsLoading,
+  } = useQuery<VendorGap[]>({
     queryKey: ['bcdr', 'vendor-gaps'],
     queryFn: async () => {
       const res = await api.get('/api/bcdr/dashboard/vendor-gaps');
@@ -343,7 +349,7 @@ export default function BCDRDashboard() {
                       </p>
                     </div>
                     <span className="text-small text-surface-700 tabular-nums shrink-0">
-                      {formatDate(test.scheduled_date)}
+                      {formatDateOnly(test.scheduled_date)}
                     </span>
                   </Link>
                 ))}
@@ -478,11 +484,15 @@ export default function BCDRDashboard() {
             )}
           </CardHeader>
           <CardBody density="comfy">
-            {gaps.length === 0 ? (
+            {gapsError ? (
+              <p role="alert">Unable to load vendor recovery gaps.</p>
+            ) : gapsLoading ? (
+              <p>Loading recovery gaps…</p>
+            ) : gaps.length === 0 ? (
               <EmptyState
                 icon={<CheckCircle2 className="h-6 w-6" />}
                 title="No vendor gaps"
-                description="Vendor RTOs meet process requirements."
+                description="No gaps were identified among linked vendors with known objectives."
                 size="sm"
               />
             ) : (
@@ -497,7 +507,16 @@ export default function BCDRDashboard() {
                     <div className="min-w-0 flex-1">
                       <p className="text-surface-900 font-medium truncate">{gap.vendor_name}</p>
                       <p className="text-xs text-surface-500 truncate">
-                        RTO gap: {gap.rto_gap_hours ?? '?'}h
+                        {[
+                          gap.rto_gap_hours && gap.rto_gap_hours > 0
+                            ? `RTO gap: ${gap.rto_gap_hours}h`
+                            : null,
+                          gap.rpo_gap_hours && gap.rpo_gap_hours > 0
+                            ? `RPO gap: ${gap.rpo_gap_hours}h`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                         {gap.process_name ? ` for ${gap.process_name}` : ''}
                       </p>
                     </div>

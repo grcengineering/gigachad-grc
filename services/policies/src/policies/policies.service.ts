@@ -9,6 +9,7 @@ import {
 } from './dto/policy.dto';
 import {
   generateId,
+  LocalStorageProvider,
   STORAGE_PROVIDER,
   StorageProvider,
   UserContext,
@@ -147,7 +148,7 @@ export class PoliciesService {
           },
         },
         versions: {
-          orderBy: { version: 'desc' },
+          orderBy: { createdAt: 'desc' },
           take: 10,
         },
         statusHistory: {
@@ -187,7 +188,7 @@ export class PoliciesService {
     const overdueReview = await this.prisma.policy.count({
       where: {
         organizationId,
-        nextReviewDue: { lt: new Date() },
+        nextReviewDue: { lt: new Date(new Date().setUTCHours(0, 0, 0, 0)) },
         status: { notIn: [PolicyStatus.retired, PolicyStatus.draft] },
         deletedAt: null,
       },
@@ -328,8 +329,9 @@ export class PoliciesService {
         description: dto.description,
         category: dto.category,
         ownerId: dto.ownerId,
-        effectiveDate: dto.effectiveDate ? new Date(dto.effectiveDate) : undefined,
-        nextReviewDue: dto.nextReviewDate ? new Date(dto.nextReviewDate) : undefined,
+        effectiveDate: dto.effectiveDate == null ? dto.effectiveDate : new Date(dto.effectiveDate),
+        nextReviewDue:
+          dto.nextReviewDate == null ? dto.nextReviewDate : new Date(dto.nextReviewDate),
         tags: dto.tags,
         updatedBy: userId,
       },
@@ -536,7 +538,10 @@ export class PoliciesService {
 
   async getDownloadUrl(id: string, organizationId: string) {
     const policy = await this.findOne(id, organizationId);
-    const url = await this.storage.getSignedUrl(policy.storagePath, 3600);
+    const url =
+      this.storage instanceof LocalStorageProvider
+        ? `/api/policies/${encodeURIComponent(policy.id)}/preview`
+        : await this.storage.getSignedUrl(policy.storagePath, 3600);
     return { url, filename: policy.filename };
   }
 

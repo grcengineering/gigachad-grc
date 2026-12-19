@@ -5,10 +5,9 @@ Track critical vendor dependencies for business processes and identify recovery 
 ## Overview
 
 Vendor dependencies help you:
-- Document which vendors support critical business processes
+- Review which vendors support critical business processes
 - Track vendor recovery capabilities (RTO/RPO)
 - Identify gaps where vendor capabilities don't meet your requirements
-- Ensure vendors have business continuity plans
 - Plan mitigation for vendor-related risks
 
 ## Why Track Vendor Dependencies?
@@ -25,22 +24,7 @@ Your business processes often depend on third-party vendors (SaaS providers, clo
 2. Open a process detail page
 3. Click the **Vendor Dependencies** tab
 
-## Adding a Vendor Dependency
-
-1. On the process detail page, go to **Vendor Dependencies** tab
-2. Click **Add Vendor**
-3. Select the vendor from your TPRM vendor list
-4. Enter dependency details:
-   - **Dependency Type**: Critical, Important, or Supporting
-   - **Vendor RTO**: Vendor's committed recovery time (hours)
-   - **Vendor RPO**: Vendor's committed data recovery point (hours)
-   - **Vendor Has BCP**: Does the vendor have a business continuity plan?
-   - **BCP Last Reviewed**: When was the vendor's BCP last reviewed?
-5. Optionally add:
-   - Gap Analysis notes
-   - Mitigation Plan
-   - General notes
-6. Click **Save**
+This tab is read-only. It displays existing vendor relationships, their type and the vendor's recovery objectives. There is no vendor creation or linking action here. For links between business processes, use **Dependencies** instead.
 
 ## Dependency Types
 
@@ -66,35 +50,26 @@ When vendor's RPO exceeds your process RPO:
 - Vendor commits to 4-hour RPO
 - Gap = 3 hours (highlighted in red)
 
-### Missing BCP Gap
-Critical vendors without a business continuity plan are flagged.
+Unknown objectives are not treated as zero or as a verified match. The comparison does not check whether a vendor has a continuity plan.
 
 ## Vendor Gaps Dashboard Widget
 
 The BC/DR Dashboard includes a **Vendor Recovery Gaps** widget showing:
-- Count of identified gaps
-- List of gaps with vendor and process names
-- Quick links to address each gap
+- Count of vendor relationships with known recovery gaps
+- Up to five rows with vendor names, process names and positive gaps in hours
+- Links to the affected process, where **Vendor Dependencies** shows the vendor commitments
 
 ## Mitigation Planning
 
 When a gap is identified:
 
-1. Document the gap in the Gap Analysis field
+1. Document the gap with the process owner
 2. Create a Mitigation Plan that might include:
    - Negotiating better SLAs with the vendor
    - Identifying alternative vendors
    - Building internal workarounds
    - Accepting the risk with appropriate approval
 3. Track progress on mitigation efforts
-
-## Bulk View
-
-To see all vendor dependencies across all processes:
-
-1. Navigate to **BC/DR Dashboard**
-2. View the Vendor Recovery Gaps widget
-3. Click to see full list of gaps
 
 ## Integration with TPRM
 

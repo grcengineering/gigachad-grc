@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { validatePropertyName } from '@gigachad-grc/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { validateSchedule } from '../audits/audit-fields';
 import {
   CreateAuditTemplateDto,
   UpdateAuditTemplateDto,
@@ -154,6 +155,7 @@ export class TemplatesService {
     dto: CreateAuditFromTemplateDto,
     userId: string
   ) {
+    validateSchedule(dto);
     const template = await this.findOne(dto.templateId, organizationId);
 
     // Generate audit ID
@@ -182,6 +184,7 @@ export class TemplatesService {
         name: dto.name,
         description: dto.description || template.description,
         auditType: template.auditType,
+        isExternal: template.auditType === 'external',
         framework: template.framework,
         templateId: template.id,
         checklistProgress,

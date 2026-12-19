@@ -1,7 +1,8 @@
-import { IsString, IsOptional, IsDateString, IsEnum, IsArray } from 'class-validator';
+import { IsString, IsOptional, IsDateString, IsEnum, IsArray, Matches } from 'class-validator';
 
 export class CreateAuditRequestDto {
   @IsString()
+  @Matches(/\S/)
   auditId: string;
 
   @IsOptional()
@@ -16,9 +17,11 @@ export class CreateAuditRequestDto {
   category: string;
 
   @IsString()
+  @Matches(/\S/)
   title: string;
 
   @IsString()
+  @Matches(/\S/)
   description: string;
 
   @IsString()
@@ -45,7 +48,7 @@ export class CreateAuditRequestDto {
   @IsOptional()
   requestedBy?: string;
 
-  @IsDateString()
+  @IsDateString({ strict: true })
   @IsOptional()
   dueDate?: string;
 

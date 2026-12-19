@@ -29,6 +29,7 @@ describe('FrameworksService', () => {
   };
 
   beforeEach(async () => {
+    jest.resetAllMocks();
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         FrameworksService,
@@ -40,7 +41,6 @@ describe('FrameworksService', () => {
     }).compile();
 
     service = module.get<FrameworksService>(FrameworksService);
-    jest.clearAllMocks();
   });
 
   it('should be defined', () => {
@@ -329,16 +329,33 @@ describe('FrameworksService', () => {
     });
 
     it('should filter by parentId', async () => {
+      const children = [{ id: 'child-123', parentId: 'parent-123', frameworkId: 'fw-123' }];
       mockPrismaService.framework.findFirst.mockResolvedValue({ id: 'fw-123' });
-      mockPrismaService.frameworkRequirement.findMany.mockResolvedValue([]);
+      mockPrismaService.frameworkRequirement.findFirst.mockResolvedValue({ id: 'parent-123' });
+      mockPrismaService.frameworkRequirement.findMany.mockResolvedValue(children);
 
-      await service.getRequirements('fw-123', 'parent-123', 'org-123');
+      const result = await service.getRequirements('fw-123', 'parent-123', 'org-123');
 
+      expect(mockPrismaService.frameworkRequirement.findFirst).toHaveBeenCalledWith({
+        where: { id: 'parent-123', frameworkId: 'fw-123' },
+        select: { id: true },
+      });
       expect(mockPrismaService.frameworkRequirement.findMany).toHaveBeenCalledWith({
         where: { frameworkId: 'fw-123', parentId: 'parent-123' },
         include: expect.any(Object),
         orderBy: { order: 'asc' },
       });
+      expect(result).toEqual(children);
+    });
+
+    it('rejects a missing parent before querying children', async () => {
+      mockPrismaService.framework.findFirst.mockResolvedValue({ id: 'fw-123' });
+      mockPrismaService.frameworkRequirement.findFirst.mockResolvedValue(null);
+
+      await expect(service.getRequirements('fw-123', 'missing', 'org-123')).rejects.toThrow(
+        NotFoundException
+      );
+      expect(mockPrismaService.frameworkRequirement.findMany).not.toHaveBeenCalled();
     });
   });
 

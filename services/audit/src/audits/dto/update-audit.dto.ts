@@ -1,12 +1,24 @@
-import { IsString, IsOptional, IsBoolean, IsArray, IsDateString, IsEnum } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsBoolean,
+  IsArray,
+  IsDateString,
+  IsEnum,
+  IsIn,
+  Matches,
+  ValidateIf,
+} from 'class-validator';
+import { AUDIT_TYPES } from '../audit-fields';
 
 export class UpdateAuditDto {
-  @IsEnum(['internal', 'external', 'surveillance', 'certification'])
-  @IsOptional()
+  @IsIn(AUDIT_TYPES)
+  @ValidateIf((_, value) => value !== undefined)
   auditType?: string;
 
   @IsString()
-  @IsOptional()
+  @Matches(/\S/)
+  @ValidateIf((_, value) => value !== undefined)
   name?: string;
 
   @IsString()
@@ -25,13 +37,13 @@ export class UpdateAuditDto {
   @IsOptional()
   status?: string;
 
-  @IsDateString()
+  @IsDateString({ strict: true })
   @IsOptional()
-  plannedStartDate?: string;
+  plannedStartDate?: string | null;
 
-  @IsDateString()
+  @IsDateString({ strict: true })
   @IsOptional()
-  plannedEndDate?: string;
+  plannedEndDate?: string | null;
 
   @IsDateString()
   @IsOptional()

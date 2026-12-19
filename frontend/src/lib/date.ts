@@ -18,6 +18,25 @@ function toDate(input: DateInput): Date {
   return input instanceof Date ? input : new Date(input);
 }
 
+// Calendar fields (due dates, review dates, etc.) are stored as dates or UTC
+// timestamps. They denote the same day in every zone, unlike event timestamps.
+export function dateInputValue(input: DateInput | null | undefined): string {
+  if (input == null || input === '') return '';
+  const date = toDate(input);
+  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '';
+}
+
+export function formatDateOnly(
+  input: DateInput | null | undefined,
+  options: Intl.DateTimeFormatOptions = {},
+  locale?: string
+): string {
+  if (input == null || input === '') return '—';
+  const date = toDate(input);
+  if (!Number.isFinite(date.getTime())) return '—';
+  return date.toLocaleDateString(locale, { ...options, timeZone: 'UTC' });
+}
+
 export function formatRelativeTimeFromNow(input: DateInput): string {
   const date = toDate(input);
   const diffMs = date.getTime() - Date.now();

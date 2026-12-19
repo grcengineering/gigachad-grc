@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, ConflictException, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { serializeQueryResult } from './serialize-query-result';
 import { AuditService } from '../audit/audit.service';
@@ -50,7 +51,7 @@ export interface BIARiskRecord {
 /**
  * Vendor dependency record
  */
-interface VendorDependencyRecord {
+export interface VendorDependencyRecord {
   id: string;
   process_id: string;
   vendor_id: string;
@@ -140,6 +141,7 @@ export class BusinessProcessesService {
     const {
       search,
       criticalityTier,
+      financialImpact,
       department,
       ownerId,
       isActive,
@@ -150,6 +152,16 @@ export class BusinessProcessesService {
 
     // Use parameterized queries to prevent SQL injection
     const searchPattern = search ? `%${search}%` : null;
+    const where = Prisma.sql`
+      WHERE bp.organization_id = ${organizationId}
+        AND bp.deleted_at IS NULL
+        ${searchPattern ? Prisma.sql`AND (bp.name ILIKE ${searchPattern} OR bp.process_id ILIKE ${searchPattern})` : Prisma.empty}
+        ${criticalityTier ? Prisma.sql`AND bp.criticality_tier = ${criticalityTier}::bcdr.criticality_tier` : Prisma.empty}
+        ${financialImpact ? Prisma.sql`AND bp.financial_impact = ${financialImpact}::bcdr.impact_level` : Prisma.empty}
+        ${department ? Prisma.sql`AND bp.department = ${department}` : Prisma.empty}
+        ${ownerId ? Prisma.sql`AND bp.owner_id = ${ownerId}` : Prisma.empty}
+        ${isActive != null ? Prisma.sql`AND bp.is_active = ${isActive}` : Prisma.empty}
+    `;
 
     const [processes, total] = await Promise.all([
       this.prisma.$queryRaw<BusinessProcessRecord[]>`
@@ -160,13 +172,7 @@ export class BusinessProcessesService {
                (SELECT COUNT(*) FROM bcdr.process_assets WHERE process_id = bp.id) as asset_count
         FROM bcdr.business_processes bp
         LEFT JOIN public.users u ON bp.owner_id::text = u.id
-        WHERE bp.organization_id = ${organizationId}
-          AND bp.deleted_at IS NULL
-          AND (${searchPattern}::text IS NULL OR (bp.name ILIKE ${searchPattern} OR bp.process_id ILIKE ${searchPattern}))
-          AND (${criticalityTier}::text IS NULL OR bp.criticality_tier = ${criticalityTier})
-          AND (${department}::text IS NULL OR bp.department = ${department})
-          AND (${ownerId}::text IS NULL OR bp.owner_id = ${ownerId})
-          AND (${isActive}::boolean IS NULL OR bp.is_active = ${isActive})
+        ${where}
         ORDER BY 
           CASE bp.criticality_tier 
             WHEN 'tier_1_critical' THEN 1 
@@ -179,9 +185,8 @@ export class BusinessProcessesService {
       `,
       this.prisma.$queryRaw<[CountRecord]>`
         SELECT COUNT(*) as count
-        FROM bcdr.business_processes
-        WHERE organization_id = ${organizationId}
-          AND deleted_at IS NULL
+        FROM bcdr.business_processes bp
+        ${where}
       `,
     ]);
 
@@ -217,6 +222,7 @@ export class BusinessProcessesService {
       FROM bcdr.process_dependencies pd
       JOIN bcdr.business_processes bp ON pd.dependency_process_id = bp.id
       WHERE pd.dependent_process_id = ${id}::uuid
+        AND bp.organization_id = ${organizationId} AND bp.deleted_at IS NULL
     `;
 
     // Get dependents (processes that depend on this one)
@@ -226,6 +232,7 @@ export class BusinessProcessesService {
       FROM bcdr.process_dependencies pd
       JOIN bcdr.business_processes bp ON pd.dependent_process_id = bp.id
       WHERE pd.dependency_process_id = ${id}::uuid
+        AND bp.organization_id = ${organizationId} AND bp.deleted_at IS NULL
     `;
 
     // Get linked assets
@@ -293,14 +300,14 @@ export class BusinessProcessesService {
         ${organizationId}, ${dto.workspaceId || null}, ${dto.processId}, ${dto.name},
         ${dto.description || null}, ${dto.department || null},
         ${dto.ownerId || null}, ${dto.criticalityTier}::bcdr.criticality_tier,
-        ${dto.businessCriticalityScore || null},
-        ${dto.rtoHours || null}, ${dto.rpoHours || null}, ${dto.mtpdHours || null},
+        ${dto.businessCriticalityScore ?? null},
+        ${dto.rtoHours ?? null}, ${dto.rpoHours ?? null}, ${dto.mtpdHours ?? null},
         ${dto.financialImpact || null}::bcdr.impact_level, 
         ${dto.operationalImpact || null}::bcdr.impact_level,
         ${dto.reputationalImpact || null}::bcdr.impact_level, 
         ${dto.regulatoryImpact || null}::bcdr.impact_level,
-        ${dto.hourlyRevenueImpact || null}, ${dto.dailyRevenueImpact || null}, 
-        ${dto.recoveryCostEstimate || null},
+        ${dto.hourlyRevenueImpact ?? null}, ${dto.dailyRevenueImpact ?? null},
+        ${dto.recoveryCostEstimate ?? null},
         ${dto.reviewFrequencyMonths || 12}, ${nextReviewDue}, 
         ${dto.tags || []}::text[],
         ${userId}, ${userId}
@@ -545,11 +552,12 @@ export class BusinessProcessesService {
     return result[0];
   }
 
-  async removeDependency(processId: string, dependencyId: string) {
+  async removeDependency(processId: string, dependencyId: string, organizationId: string) {
     await this.prisma.$executeRaw`
       DELETE FROM bcdr.process_dependencies 
       WHERE dependent_process_id = ${processId}::uuid 
         AND dependency_process_id = ${dependencyId}::uuid
+        AND organization_id = ${organizationId}
     `;
 
     return { success: true };
@@ -689,7 +697,7 @@ export class BusinessProcessesService {
         gap_analysis, mitigation_plan, notes, created_by
       ) VALUES (
         ${processId}, ${dto.vendorId}, ${organizationId},
-        ${dto.dependencyType}, ${dto.vendorRtoHours || null}, ${dto.vendorRpoHours || null},
+        ${dto.dependencyType}, ${dto.vendorRtoHours ?? null}, ${dto.vendorRpoHours ?? null},
         ${dto.vendorHasBCP ?? null}, ${dto.vendorBCPReviewed ? new Date(dto.vendorBCPReviewed) : null},
         ${dto.gapAnalysis || null}, ${dto.mitigationPlan || null},
         ${dto.notes || null}, ${userId}
@@ -803,6 +811,9 @@ export class BusinessProcessesService {
       JOIN bcdr.business_processes bp ON d.process_id = bp.id::text
       WHERE d.process_id = ${processId}
         AND d.organization_id = ${organizationId}
+        AND bp.organization_id = d.organization_id
+        AND v.organization_id = d.organization_id
+        AND bp.deleted_at IS NULL
       ORDER BY 
         CASE d.dependency_type 
           WHEN 'critical' THEN 1 
@@ -834,6 +845,8 @@ export class BusinessProcessesService {
       JOIN public.vendors v ON d.vendor_id = v.id
       JOIN bcdr.business_processes bp ON d.process_id = bp.id::text
       WHERE d.organization_id = ${organizationId}
+        AND bp.organization_id = d.organization_id
+        AND v.organization_id = d.organization_id
         AND bp.deleted_at IS NULL
         AND (
           (d.vendor_rto_hours IS NOT NULL AND bp.rto_hours IS NOT NULL AND d.vendor_rto_hours > bp.rto_hours)

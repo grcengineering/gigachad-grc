@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import api from '@/lib/api';
 import { cn } from '@/lib/cn';
+import { dateInputValue, formatDateOnly } from '@/lib/date';
 import { useDebounce } from '@/hooks/useDebounce';
 import {
   Badge,
@@ -111,13 +112,6 @@ const STATUS_VARIANT: Record<CampaignStatus, BadgeVariant> = {
   completed: 'brand',
   archived: 'neutral',
 };
-
-function formatDate(value?: string): string {
-  if (!value) return '—';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString();
-}
 
 function computePct(completed: number, assigned: number): number {
   if (assigned <= 0) return 0;
@@ -273,7 +267,9 @@ export default function TrainingAdmin() {
       header: 'Due',
       mobileLabel: 'Due',
       cell: ({ row }) => (
-        <span className="text-surface-700 tabular-nums">{formatDate(row.original.dueDate)}</span>
+        <span className="text-surface-700 tabular-nums">
+          {formatDateOnly(row.original.dueDate)}
+        </span>
       ),
     },
   ];
@@ -331,6 +327,7 @@ export default function TrainingAdmin() {
         <Input
           inputSize="sm"
           className="w-64"
+          aria-label="Search campaigns"
           placeholder="Search campaigns…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -483,7 +480,7 @@ function CampaignDetailDialog({
             <div>
               <p className="text-xs text-surface-500 uppercase tracking-wider">Due</p>
               <p className="text-small text-surface-900 mt-1 tabular-nums">
-                {formatDate(campaign.dueDate)}
+                {formatDateOnly(campaign.dueDate)}
               </p>
             </div>
           </div>
@@ -583,7 +580,7 @@ function CampaignDetailDialog({
                         </div>
                         {user.dueDate && (
                           <span className="text-xs text-red-700 tabular-nums shrink-0">
-                            Due {formatDate(user.dueDate)}
+                            Due {formatDateOnly(user.dueDate)}
                           </span>
                         )}
                       </li>
@@ -649,12 +646,6 @@ function CampaignDetailDialog({
   );
 }
 
-function toDateInput(value?: string): string {
-  if (!value) return '';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
-}
-
 function CampaignFormDialog({
   open,
   campaign,
@@ -679,8 +670,8 @@ function CampaignFormDialog({
     setDescription(campaign?.description ?? '');
     setModuleIds(campaign?.moduleIds ?? []);
     setTargetGroup(campaign?.targetGroups?.[0] ?? 'all');
-    setStartDate(toDateInput(campaign?.startDate) || new Date().toISOString().slice(0, 10));
-    setEndDate(toDateInput(campaign?.dueDate));
+    setStartDate(dateInputValue(campaign?.startDate) || dateInputValue(new Date()));
+    setEndDate(dateInputValue(campaign?.dueDate));
     setLifecycle(campaign?.isActive ? 'active' : 'draft');
   }, [campaign, open]);
 
@@ -700,8 +691,8 @@ function CampaignFormDialog({
         description: description.trim() || undefined,
         moduleIds,
         targetGroups: [targetGroup],
-        startDate: new Date(`${startDate}T00:00:00`).toISOString(),
-        endDate: endDate ? new Date(`${endDate}T23:59:59`).toISOString() : null,
+        startDate: `${startDate}T00:00:00.000Z`,
+        endDate: endDate ? `${endDate}T23:59:59.000Z` : null,
         isActive: lifecycle === 'active',
       };
       const response = campaign

@@ -12,11 +12,12 @@ import { ChevronDown, ChevronUp, ChevronsUpDown } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { SkeletonRows } from './Skeleton';
 import { EmptyState } from './EmptyState';
+import { activateOnKey, isContainerClick } from './activation';
 
 export type DataTableDensity = 'compact' | 'cozy' | 'comfy';
 
 export type DataTableColumn<TData> = ColumnDef<TData, unknown> & {
-  /** Optional renderer for the mobile card-stack fallback. If omitted, the column is hidden on mobile. */
+  /** Mobile label. Unlabelled data columns are hidden; the actions column defaults to "Actions". */
   mobileLabel?: string;
   /** Hide this column on mobile entirely (default true if no mobileLabel). */
   hideOnMobile?: boolean;
@@ -122,9 +123,18 @@ export function DataTable<TData>({
                 {headerGroup.headers.map((header) => {
                   const canSort = header.column.getCanSort();
                   const sorted = header.column.getIsSorted();
+                  const label = flexRender(header.column.columnDef.header, header.getContext());
                   return (
                     <th
                       key={header.id}
+                      scope="col"
+                      aria-sort={
+                        sorted === 'asc'
+                          ? 'ascending'
+                          : sorted === 'desc'
+                            ? 'descending'
+                            : undefined
+                      }
                       className={cn(
                         'px-4 text-left text-xs font-medium text-surface-600 uppercase tracking-wider dark:text-surface-400',
                         densityHead[density],
@@ -134,10 +144,16 @@ export function DataTable<TData>({
                       onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
                       style={{ width: header.getSize() !== 150 ? header.getSize() : undefined }}
                     >
-                      <div className="inline-flex items-center gap-1">
-                        {flexRender(header.column.columnDef.header, header.getContext())}
-                        {canSort && (
-                          <span className="text-surface-500 dark:text-surface-400">
+                      {canSort ? (
+                        <button
+                          type="button"
+                          className="inline-flex w-full items-center gap-1 rounded text-left uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                        >
+                          {label}
+                          <span
+                            aria-hidden="true"
+                            className="text-surface-500 dark:text-surface-400"
+                          >
                             {sorted === 'asc' ? (
                               <ChevronUp className="h-3.5 w-3.5" />
                             ) : sorted === 'desc' ? (
@@ -146,8 +162,10 @@ export function DataTable<TData>({
                               <ChevronsUpDown className="h-3 w-3" />
                             )}
                           </span>
-                        )}
-                      </div>
+                        </button>
+                      ) : (
+                        label
+                      )}
                     </th>
                   );
                 })}
@@ -158,11 +176,18 @@ export function DataTable<TData>({
             {table.getRowModel().rows.map((row) => (
               <tr
                 key={row.id}
-                onClick={onRowClick ? () => onRowClick(row.original) : undefined}
+                tabIndex={onRowClick ? 0 : undefined}
+                onKeyDown={onRowClick ? activateOnKey : undefined}
+                onClick={
+                  onRowClick &&
+                  ((event) => {
+                    if (isContainerClick(event)) onRowClick(row.original);
+                  })
+                }
                 className={cn(
                   'border-b border-surface-200/60 last:border-b-0 transition-colors dark:border-surface-800/60',
                   onRowClick &&
-                    'cursor-pointer hover:bg-surface-100/50 dark:hover:bg-surface-800/40'
+                    'cursor-pointer hover:bg-surface-100/50 dark:hover:bg-surface-800/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500'
                 )}
               >
                 {row.getVisibleCells().map((cell) => (
@@ -189,7 +214,6 @@ export function DataTable<TData>({
             <MobileRow
               key={row.id}
               row={row}
-              columns={columns}
               onClick={onRowClick ? () => onRowClick(row.original) : undefined}
             />
           ))}
@@ -199,41 +223,29 @@ export function DataTable<TData>({
   );
 }
 
-function MobileRow<TData>({
-  row,
-  columns,
-  onClick,
-}: {
-  row: Row<TData>;
-  columns: DataTableColumn<TData>[];
-  onClick?: () => void;
-}) {
-  const visibleCells = row.getVisibleCells().filter((cell) => {
-    const col = columns.find((c) => {
-      const id = (c as { id?: string }).id ?? (c as { accessorKey?: string }).accessorKey;
-      return id === cell.column.id;
-    }) as DataTableColumn<TData> | undefined;
-    if (!col) return true;
-    if (col.hideOnMobile) return false;
-    return true;
-  });
-
+function MobileRow<TData>({ row, onClick }: { row: Row<TData>; onClick?: () => void }) {
   return (
     <div
-      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? activateOnKey : undefined}
+      onClick={
+        onClick &&
+        ((event) => {
+          if (isContainerClick(event)) onClick();
+        })
+      }
       className={cn(
         'p-4 transition-colors',
         onClick &&
-          'cursor-pointer hover:bg-surface-100/40 active:bg-surface-100/60 dark:hover:bg-surface-800/40 dark:active:bg-surface-800/60'
+          'cursor-pointer hover:bg-surface-100/40 active:bg-surface-100/60 dark:hover:bg-surface-800/40 dark:active:bg-surface-800/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500'
       )}
     >
       <div className="space-y-2">
-        {visibleCells.map((cell) => {
-          const col = columns.find((c) => {
-            const id = (c as { id?: string }).id ?? (c as { accessorKey?: string }).accessorKey;
-            return id === cell.column.id;
-          }) as DataTableColumn<TData> | undefined;
-          const label = col?.mobileLabel;
+        {row.getVisibleCells().map((cell) => {
+          const col = cell.column.columnDef as DataTableColumn<TData>;
+          const label = col.mobileLabel ?? (cell.column.id === 'actions' ? 'Actions' : undefined);
+          if (col.hideOnMobile ?? !label) return null;
           return (
             <div key={cell.id} className="flex items-start justify-between gap-3">
               {label && (

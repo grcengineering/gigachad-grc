@@ -624,7 +624,7 @@ export class FrameworksService {
     dto: {
       ownerId?: string | null;
       ownerNotes?: string;
-      dueDate?: string;
+      dueDate?: string | null;
       priority?: string;
     },
     organizationId: string
@@ -651,7 +651,7 @@ export class FrameworksService {
       data: {
         ownerId: dto.ownerId === null ? null : dto.ownerId,
         ownerNotes: dto.ownerNotes,
-        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
+        dueDate: dto.dueDate == null ? dto.dueDate : new Date(dto.dueDate),
         priority: dto.priority,
       },
       include: {

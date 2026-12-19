@@ -1,8 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { Plus, Search, FileText, AlertTriangle, MessageSquare } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import { authenticatedFetch } from '@/lib/api';
+import api from '@/lib/api';
+import { dateInputValue, formatDateOnly } from '@/lib/date';
 import {
   Button,
   Badge,
@@ -80,33 +82,25 @@ const CATEGORY_LABEL: Record<string, string> = {
 
 export default function AuditRequests() {
   const navigate = useNavigate();
-  const [requests, setRequests] = useState<AuditRequest[]>([]);
-  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
 
-  useEffect(() => {
-    const fetchRequests = async () => {
-      setLoading(true);
-      try {
-        const params = new URLSearchParams();
-        if (statusFilter) params.append('status', statusFilter);
-        if (priorityFilter) params.append('priority', priorityFilter);
-
-        const response = await authenticatedFetch(`/api/audit-requests?${params}`);
-        const data = await response.json();
-        setRequests(Array.isArray(data) ? data : []);
-      } catch (error) {
-        console.error('Error fetching requests:', error);
-        setRequests([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchRequests();
-  }, [statusFilter, priorityFilter]);
+  const {
+    data: requests = [],
+    isLoading: loading,
+    isError,
+    refetch,
+  } = useQuery({
+    queryKey: ['audit-requests', statusFilter, priorityFilter],
+    queryFn: async ({ signal }) =>
+      (
+        await api.get<AuditRequest[]>('/api/audit-requests', {
+          signal,
+          params: { status: statusFilter || undefined, priority: priorityFilter || undefined },
+        })
+      ).data,
+  });
 
   const filteredRequests = requests.filter(
     (request) =>
@@ -115,7 +109,9 @@ export default function AuditRequests() {
       request.audit.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const isOverdue = (dueDate?: string) => (dueDate ? new Date(dueDate) < new Date() : false);
+  const now = new Date();
+  const today = dateInputValue(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  const isOverdue = (dueDate: string) => dateInputValue(dueDate) < today;
 
   const activeFilters: ActiveFilter[] = [];
   if (searchTerm)
@@ -189,7 +185,12 @@ export default function AuditRequests() {
         />
       </FilterBar>
 
-      {loading ? (
+      {isError ? (
+        <EmptyState
+          title="Could not load requests"
+          action={<Button onClick={() => refetch()}>Retry</Button>}
+        />
+      ) : loading ? (
         <div className="space-y-3">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-28" />
@@ -230,10 +231,12 @@ export default function AuditRequests() {
               className="hover:border-brand-500/50"
             >
               <CardBody density="comfy">
-                <div className="flex items-start justify-between mb-3 gap-4">
+                <div className="flex flex-col sm:flex-row items-start justify-between mb-3 gap-4">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-3 mb-1.5 flex-wrap">
-                      <h3 className="text-h3 text-surface-900">{request.title}</h3>
+                      <h3 className="text-h3 text-surface-900 max-w-full break-words">
+                        {request.title}
+                      </h3>
                       <span className="text-xs text-surface-500 font-mono">
                         #{request.requestNumber}
                       </span>
@@ -247,7 +250,7 @@ export default function AuditRequests() {
                       <span>· Audit: {request.audit.name}</span>
                       {request.dueDate && (
                         <span className={isOverdue(request.dueDate) ? 'text-red-600' : ''}>
-                          · Due: {new Date(request.dueDate).toLocaleDateString()}
+                          · Due: {formatDateOnly(request.dueDate)}
                         </span>
                       )}
                     </div>
@@ -261,7 +264,7 @@ export default function AuditRequests() {
                   </Badge>
                 </div>
 
-                <div className="flex items-center gap-5 pt-3 border-t border-surface-200 text-small text-surface-600">
+                <div className="flex flex-wrap items-center gap-5 pt-3 border-t border-surface-200 text-small text-surface-600">
                   <span className="flex items-center gap-1.5">
                     <FileText className="h-4 w-4" />
                     {request._count.evidence} evidence

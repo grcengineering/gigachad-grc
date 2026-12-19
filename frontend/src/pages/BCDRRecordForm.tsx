@@ -1,8 +1,10 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
+import { dateInputValue } from '@/lib/date';
+import { IMPACT_FIELDS, IMPACT_LEVELS, refreshBCDR } from './bcdr';
 import { Button, Input, PageHeader, Select, Textarea } from '@/components/ui';
 
 type RecordKind = 'plans' | 'runbooks' | 'tests' | 'processes';
@@ -23,6 +25,11 @@ interface FormState {
   duration: string;
   rto: string;
   rpo: string;
+  mtpd: string;
+  financialImpact: string;
+  operationalImpact: string;
+  reputationalImpact: string;
+  regulatoryImpact: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -36,6 +43,11 @@ const EMPTY_FORM: FormState = {
   duration: '',
   rto: '',
   rpo: '',
+  mtpd: '',
+  financialImpact: '',
+  operationalImpact: '',
+  reputationalImpact: '',
+  regulatoryImpact: '',
 };
 
 const TYPES: Record<RecordKind, Array<{ value: string; label: string }>> = {
@@ -143,7 +155,7 @@ function toForm(kind: RecordKind, record: Record<string, unknown>): FormState {
       type: value(record, 'testType', 'test_type'),
       secondary: value(record, 'successCriteria', 'success_criteria'),
       content: value(record, 'testObjectives', 'test_objectives'),
-      date: value(record, 'scheduledDate', 'scheduled_date').slice(0, 10),
+      date: dateInputValue(value(record, 'scheduledDate', 'scheduled_date')),
       duration: value(record, 'scheduledDurationHours', 'scheduled_duration_hours'),
     };
   }
@@ -155,12 +167,25 @@ function toForm(kind: RecordKind, record: Record<string, unknown>): FormState {
     secondary: value(record, 'department', 'department'),
     rto: value(record, 'rtoHours', 'rto_hours'),
     rpo: value(record, 'rpoHours', 'rpo_hours'),
+    mtpd: value(record, 'mtpdHours', 'mtpd_hours'),
+    financialImpact: value(record, 'financialImpact', 'financial_impact'),
+    operationalImpact: value(record, 'operationalImpact', 'operational_impact'),
+    reputationalImpact: value(record, 'reputationalImpact', 'reputational_impact'),
+    regulatoryImpact: value(record, 'regulatoryImpact', 'regulatory_impact'),
   };
 }
 
 export default function BCDRRecordForm({ kind, edit = false }: Props) {
   const navigate = useNavigate();
+  const client = useQueryClient();
   const { id } = useParams();
+  const [params] = useSearchParams();
+  const planId = kind === 'tests' && !edit ? params.get('planId') : null;
+  const plan = useQuery<{ title: string }>({
+    queryKey: ['bcdr', 'plan', planId],
+    queryFn: async () => (await api.get(`/api/bcdr/plans/${encodeURIComponent(planId!)}`)).data,
+    enabled: Boolean(planId),
+  });
   const labels = LABELS[kind];
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
@@ -168,6 +193,7 @@ export default function BCDRRecordForm({ kind, edit = false }: Props) {
     queryKey: ['bcdr', kind, id, 'edit'],
     queryFn: async () => (await api.get(`/api/bcdr/${kind}/${id}`)).data,
     enabled: edit && Boolean(id),
+    gcTime: 0,
   });
 
   useEffect(() => {
@@ -175,12 +201,14 @@ export default function BCDRRecordForm({ kind, edit = false }: Props) {
   }, [kind, record.data]);
 
   const payload = useMemo(() => {
-    const optionalNumber = (input: string) => (input ? Number(input) : undefined);
+    // PUT distinguishes omitted (unchanged) from explicitly cleared.
+    const empty = edit ? null : undefined;
+    const optionalNumber = (input: string) => (input ? Number(input) : empty);
     if (kind === 'plans') {
       return {
         ...(!edit && { planId: form.code }),
         title: form.name,
-        description: form.description || undefined,
+        description: form.description || empty,
         planType: form.type,
         version: form.secondary || undefined,
       };
@@ -189,34 +217,37 @@ export default function BCDRRecordForm({ kind, edit = false }: Props) {
       return {
         ...(!edit && { runbookId: form.code }),
         title: form.name,
-        description: form.description || undefined,
-        category: form.type || undefined,
-        systemName: form.secondary || undefined,
-        content: form.content || undefined,
+        description: form.description || empty,
+        category: form.type || empty,
+        systemName: form.secondary || empty,
+        content: form.content || empty,
         estimatedDurationMinutes: optionalNumber(form.duration),
       };
     }
     if (kind === 'tests') {
       return {
         ...(!edit && { testId: form.code, testType: form.type }),
+        ...(planId && { planId }),
         name: form.name,
-        description: form.description || undefined,
-        scheduledDate: form.date || undefined,
+        description: form.description || empty,
+        scheduledDate: form.date || empty,
         scheduledDurationHours: optionalNumber(form.duration),
-        testObjectives: form.content || undefined,
-        successCriteria: form.secondary || undefined,
+        testObjectives: form.content || empty,
+        successCriteria: form.secondary || empty,
       };
     }
     return {
       ...(!edit && { processId: form.code }),
       name: form.name,
-      description: form.description || undefined,
-      department: form.secondary || undefined,
+      description: form.description || empty,
+      department: form.secondary || empty,
       criticalityTier: form.type,
       rtoHours: optionalNumber(form.rto),
       rpoHours: optionalNumber(form.rpo),
+      mtpdHours: optionalNumber(form.mtpd),
+      ...Object.fromEntries(IMPACT_FIELDS.map(([key]) => [key, form[key] || empty])),
     };
-  }, [edit, form, kind]);
+  }, [edit, form, kind, planId]);
 
   const save = useMutation({
     mutationFn: async () =>
@@ -224,6 +255,7 @@ export default function BCDRRecordForm({ kind, edit = false }: Props) {
         ? (await api.put(`/api/bcdr/${kind}/${id}`, payload)).data
         : (await api.post(`/api/bcdr/${kind}`, payload)).data,
     onSuccess: (saved) => {
+      void refreshBCDR(client, false);
       toast.success(`${labels.title} ${edit ? 'updated' : 'created'}`);
       navigate(`/bcdr/${kind}/${saved?.id ?? id}`);
     },
@@ -237,6 +269,11 @@ export default function BCDRRecordForm({ kind, edit = false }: Props) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (!form.type && !(edit && kind === 'runbooks')) {
+      toast.error(`Select ${labels.type.toLowerCase()}`);
+      return;
+    }
+    if (planId && !plan.data) return;
     save.mutate();
   };
 
@@ -252,6 +289,16 @@ export default function BCDRRecordForm({ kind, edit = false }: Props) {
         description={`Save a persisted ${labels.singular} in the BC/DR register.`}
       />
       <form onSubmit={submit} className="card p-6 space-y-5 max-w-3xl">
+        {planId &&
+          (plan.isError ? (
+            <p role="alert">
+              The selected plan could not be loaded. Return to Plans and try again.
+            </p>
+          ) : (
+            <p>
+              Plan: <strong>{plan.data?.title ?? 'Loading…'}</strong>
+            </p>
+          ))}
         <div className="grid gap-4 md:grid-cols-2">
           <Input
             label={labels.code}
@@ -329,7 +376,8 @@ export default function BCDRRecordForm({ kind, edit = false }: Props) {
           </>
         )}
         {kind === 'processes' && (
-          <div className="grid gap-4 md:grid-cols-2">
+          <fieldset className="grid gap-4 md:grid-cols-2">
+            <legend className="text-h3 mb-3">Business impact analysis</legend>
             <Input
               type="number"
               min="0"
@@ -344,13 +392,49 @@ export default function BCDRRecordForm({ kind, edit = false }: Props) {
               value={form.rpo}
               onChange={(event) => set('rpo', event.target.value)}
             />
-          </div>
+            <Input
+              type="number"
+              min="0"
+              label="Maximum tolerable downtime (hours)"
+              value={form.mtpd}
+              onChange={(event) => set('mtpd', event.target.value)}
+            />
+            {IMPACT_FIELDS.map(([key, , label]) => (
+              <label key={key} className="block text-sm font-medium">
+                {label} impact
+                <select
+                  className="mt-1 block w-full rounded-md border border-surface-300 bg-white p-2 dark:bg-surface-900"
+                  value={form[key]}
+                  onChange={(event) => set(key, event.target.value)}
+                >
+                  <option value="">Not assessed</option>
+                  {IMPACT_LEVELS.map((level) => (
+                    <option key={level} value={level.toLowerCase()}>
+                      {level}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </fieldset>
         )}
-        <div className="flex justify-end gap-3 border-t border-surface-200 pt-4">
-          <Button type="button" variant="ghost" onClick={() => navigate(`/bcdr/${kind}`)}>
+        <div className="flex flex-wrap justify-end gap-3 border-t border-surface-200 pt-4">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() =>
+              navigate(
+                planId
+                  ? plan.data
+                    ? `/bcdr/plans/${encodeURIComponent(planId)}`
+                    : '/bcdr/plans'
+                  : `/bcdr/${kind}`
+              )
+            }
+          >
             Cancel
           </Button>
-          <Button type="submit" loading={save.isPending}>
+          <Button type="submit" loading={save.isPending} disabled={Boolean(planId && !plan.data)}>
             {edit ? 'Save Changes' : kind === 'tests' ? 'Schedule Test' : `Create ${labels.title}`}
           </Button>
         </div>

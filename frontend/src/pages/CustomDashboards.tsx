@@ -68,13 +68,19 @@ export default function CustomDashboards() {
   const [description, setDescription] = useState('');
   const [nameError, setNameError] = useState<string | undefined>();
 
-  const { data: dashboards, isLoading } = useQuery<CustomDashboard[]>({
+  const {
+    data: dashboards,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery<CustomDashboard[]>({
     queryKey: ['dashboards'],
     queryFn: async () => {
       const res = await api.get('/api/dashboards');
       const records: DashboardApiRecord[] = Array.isArray(res.data)
         ? res.data
-        : (res.data?.dashboards ?? []);
+        : res.data?.dashboards;
+      if (!Array.isArray(records)) throw new Error('Invalid dashboard list');
       return records.map((record) => ({
         id: record.id,
         name: record.name,
@@ -163,6 +169,18 @@ export default function CustomDashboards() {
             <Skeleton key={i} className="h-44" />
           ))}
         </div>
+      ) : isError ? (
+        <div role="alert" className="rounded-lg border p-4">
+          <EmptyState
+            title="Dashboards unavailable"
+            description="Unable to load your saved dashboards."
+            action={
+              <Button variant="outline" size="sm" onClick={() => refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        </div>
       ) : list.length === 0 ? (
         <Card>
           <CardBody density="comfy">
@@ -223,15 +241,14 @@ export default function CustomDashboards() {
                   </span>
                 </div>
               </CardBody>
-              <div className="flex items-center justify-end gap-1 px-4 py-2 border-t border-surface-200 bg-surface-50/40">
-                <Link to={`/dashboards/${d.id}`}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    leftIcon={<Eye className="h-3.5 w-3.5" />}
-                  >
-                    Open
-                  </Button>
+              <div className="flex flex-wrap items-center justify-end gap-1 px-4 py-2 border-t border-surface-200 bg-surface-50/40">
+                <Link
+                  to={`/dashboards/${d.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-small font-medium text-surface-700 hover:bg-surface-100 focus-visible:ring-2 focus-visible:ring-brand-500"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  Open
+                  <span className="sr-only"> {d.name}</span>
                 </Link>
                 <Button
                   variant="ghost"
@@ -291,8 +308,13 @@ export default function CustomDashboards() {
                 if (nameError) setNameError(undefined);
               }}
               invalid={!!nameError}
+              aria-describedby={nameError ? 'dashboard-name-error' : undefined}
             />
-            {nameError && <FieldHint error>{nameError}</FieldHint>}
+            {nameError && (
+              <div id="dashboard-name-error" role="alert">
+                <FieldHint error>{nameError}</FieldHint>
+              </div>
+            )}
           </div>
           <div>
             <Label htmlFor="dashboard-description">Description</Label>

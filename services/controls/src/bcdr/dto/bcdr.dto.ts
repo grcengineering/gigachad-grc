@@ -1,4 +1,5 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   IsString,
   IsOptional,
@@ -1262,6 +1263,11 @@ export class BusinessProcessFilterDto {
   @IsEnum(CriticalityTier)
   criticalityTier?: CriticalityTier;
 
+  @ApiPropertyOptional({ enum: ImpactLevel })
+  @IsOptional()
+  @IsEnum(ImpactLevel)
+  financialImpact?: ImpactLevel;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -1474,16 +1480,21 @@ export class CreateExerciseTemplateDto {
   scenarioNarrative: string;
 
   @ApiProperty({ type: 'array', items: { type: 'object' } })
+  // Without an element type, implicit conversion constructs an Array for
+  // each object and JSON serialization silently drops its named fields.
+  @Type(() => Object)
   @IsArray()
   discussionQuestions: Record<string, unknown>[];
 
   @ApiPropertyOptional({ type: 'array', items: { type: 'object' } })
   @IsOptional()
+  @Type(() => Object)
   @IsArray()
   injects?: Record<string, unknown>[];
 
   @ApiPropertyOptional({ type: 'array', items: { type: 'object' } })
   @IsOptional()
+  @Type(() => Object)
   @IsArray()
   expectedDecisions?: Record<string, unknown>[];
 
@@ -1500,6 +1511,7 @@ export class CreateExerciseTemplateDto {
 
   @ApiPropertyOptional({ type: 'array', items: { type: 'object' } })
   @IsOptional()
+  @Type(() => Object)
   @IsArray()
   participantRoles?: Record<string, unknown>[];
 
@@ -1509,6 +1521,8 @@ export class CreateExerciseTemplateDto {
   @IsString({ each: true })
   tags?: string[];
 }
+
+export class UpdateExerciseTemplateDto extends PartialType(CreateExerciseTemplateDto) {}
 
 export class ExerciseTemplateFilterDto {
   @ApiPropertyOptional()

@@ -54,7 +54,8 @@ export class RequestsController {
     @Query('auditId') auditId?: string,
     @Query('status') status?: string,
     @Query('assignedTo') assignedTo?: string,
-    @Query('category') category?: string
+    @Query('category') category?: string,
+    @Query('priority') priority?: string
   ) {
     const { organizationId } = req.user;
     return this.requestsService.findAll(organizationId, {
@@ -62,6 +63,7 @@ export class RequestsController {
       status,
       assignedTo,
       category,
+      priority,
     });
   }
 
@@ -107,13 +109,17 @@ export class RequestsController {
     @Body() body: { content: string; isInternal?: boolean },
     @Req() req: AuthenticatedRequest
   ) {
-    return this.requestsService.addComment(requestId, {
-      content: body.content,
-      isInternal: body.isInternal || false,
-      authorType: 'internal_user',
-      authorId: req.user.userId,
-      authorName: req.user.email,
-    }, req.user.organizationId);
+    return this.requestsService.addComment(
+      requestId,
+      {
+        content: body.content,
+        isInternal: body.isInternal || false,
+        authorType: 'internal_user',
+        authorId: req.user.userId,
+        authorName: req.user.email,
+      },
+      req.user.organizationId
+    );
   }
 
   @Get(':id/comments')

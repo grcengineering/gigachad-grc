@@ -21,6 +21,9 @@ import {
 } from 'lucide-react';
 import { Badge, Button, Dialog, Input, Select, Textarea } from '@/components/ui';
 import { riskStatusVariant } from '@/lib/riskStatus';
+import { categoryLabel, notifyRiskError, RISK_CATEGORIES, RISK_LEVELS } from '@/lib/riskUi';
+import { dateInputValue, formatDateOnly } from '@/lib/date';
+import toast from 'react-hot-toast';
 
 // Types
 interface RiskDetail {
@@ -128,12 +131,13 @@ interface RiskDetail {
   };
 }
 
-const RISK_LEVELS = [
-  { value: 'low', label: 'Low', color: 'bg-emerald-500' },
-  { value: 'medium', label: 'Medium', color: 'bg-amber-500' },
-  { value: 'high', label: 'High', color: 'bg-orange-500' },
-  { value: 'critical', label: 'Critical', color: 'bg-red-500' },
-];
+const LEVEL_COLORS: Record<string, string> = {
+  very_low: 'bg-emerald-600',
+  low: 'bg-emerald-500',
+  medium: 'bg-amber-500',
+  high: 'bg-orange-500',
+  very_high: 'bg-red-500',
+};
 
 const LIKELIHOODS = ['rare', 'unlikely', 'possible', 'likely', 'almost_certain'];
 const IMPACTS = ['negligible', 'minor', 'moderate', 'major', 'severe'];
@@ -194,108 +198,122 @@ export default function RiskDetail() {
   });
 
   // Mutations
+  const refreshRisks = () => queryClient.invalidateQueries({ queryKey: ['risks'] });
   const updateMutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async (data: any) => {
       const response = await risksApi.update(id!, data);
       return response.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['risks', id] });
+      refreshRisks();
       setShowEditModal(false);
     },
   });
 
   const deleteMutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async () => {
       await risksApi.delete(id!);
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['risks'], refetchType: 'none' });
       navigate('/risks');
     },
   });
 
   const updateTreatmentMutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async (data: any) => {
       const response = await risksApi.updateTreatment(id!, data);
       return response.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['risks', id] });
+      refreshRisks();
       setShowTreatmentModal(false);
+      toast.success('Treatment plan saved');
     },
   });
 
   const markReviewedMutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async () => {
       const response = await risksApi.markReviewed(id!);
       return response.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['risks', id] });
+      refreshRisks();
+      toast.success('Risk marked reviewed');
     },
   });
 
   const linkControlMutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async (data: { controlId: string; effectiveness?: string }) => {
       await risksApi.linkControl(id!, data);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['risks', id] });
+      refreshRisks();
       setShowLinkControlModal(false);
     },
   });
 
   const unlinkControlMutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async (controlId: string) => {
       await risksApi.unlinkControl(id!, controlId);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['risks', id] });
+      refreshRisks();
     },
   });
 
   const linkAssetsMutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async (assetIds: string[]) => {
       await risksApi.linkAssets(id!, assetIds);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['risks', id] });
+      refreshRisks();
       setShowLinkAssetModal(false);
     },
   });
 
   const unlinkAssetMutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async (assetId: string) => {
       await risksApi.unlinkAsset(id!, assetId);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['risks', id] });
+      refreshRisks();
     },
   });
 
   const createScenarioMutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async (data: any) => {
       const response = await risksApi.createScenario(id!, data);
       return response.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['risks', id] });
+      refreshRisks();
       setShowScenarioModal(false);
+      toast.success('Scenario added');
     },
   });
 
   const deleteScenarioMutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async (scenarioId: string) => {
       await risksApi.deleteScenario(id!, scenarioId);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['risks', id] });
+      refreshRisks();
     },
   });
 
   const getRiskLevelColor = (level: string) => {
-    const levelConfig = RISK_LEVELS.find((l) => l.value === level);
-    return levelConfig?.color || 'bg-surface-300';
+    return LEVEL_COLORS[level] || 'bg-surface-300';
   };
 
   const formatCurrency = (value: number) => {
@@ -323,18 +341,19 @@ export default function RiskDetail() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6 [overflow-wrap:anywhere]">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-4">
           <button
+            aria-label="Back to risk register"
             onClick={() => navigate('/risks')}
             className="p-2 hover:bg-surface-200 rounded-lg text-surface-600"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div>
-            <div className="flex items-center gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-3">
               <span className="text-brand-700 font-mono">{risk.riskId}</span>
               <Badge variant={riskStatusVariant(risk.status)} size="sm">
                 {(risk.status || '').replace(/_/g, ' ')}
@@ -343,7 +362,7 @@ export default function RiskDetail() {
             <h1 className="text-2xl font-semibold text-surface-900 mt-1">{risk.title}</h1>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => markReviewedMutation.mutate()}
             disabled={markReviewedMutation.isPending}
@@ -360,12 +379,14 @@ export default function RiskDetail() {
             Treatment Plan
           </button>
           <button
+            aria-label="Edit risk"
             onClick={() => setShowEditModal(true)}
             className="p-2 hover:bg-surface-200 rounded-lg text-surface-600"
           >
             <Edit2 className="w-5 h-5" />
           </button>
           <button
+            aria-label="Delete risk"
             onClick={() => {
               if (confirm('Are you sure you want to delete this risk?')) {
                 deleteMutation.mutate();
@@ -379,10 +400,7 @@ export default function RiskDetail() {
       </div>
 
       {/* Workflow Panel */}
-      <RiskWorkflowPanel
-        risk={risk}
-        onUpdate={() => queryClient.invalidateQueries({ queryKey: ['risks', id] })}
-      />
+      <RiskWorkflowPanel risk={risk} onUpdate={refreshRisks} />
 
       {/* Risk Overview */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -396,7 +414,7 @@ export default function RiskDetail() {
           <div className="grid grid-cols-2 gap-6">
             <div>
               <h3 className="text-sm font-medium text-surface-600 mb-2">Category</h3>
-              <p className="text-surface-900 capitalize">{risk.category}</p>
+              <p className="text-surface-900">{categoryLabel(risk.category)}</p>
             </div>
             <div>
               <h3 className="text-sm font-medium text-surface-600 mb-2">Review Frequency</h3>
@@ -413,9 +431,7 @@ export default function RiskDetail() {
             {risk.nextReviewDue && (
               <div>
                 <h3 className="text-sm font-medium text-surface-600 mb-2">Next Review Due</h3>
-                <p className="text-surface-900">
-                  {new Date(risk.nextReviewDue).toLocaleDateString()}
-                </p>
+                <p className="text-surface-900">{formatDateOnly(risk.nextReviewDue)}</p>
               </div>
             )}
           </div>
@@ -441,14 +457,14 @@ export default function RiskDetail() {
           {risk.treatmentPlan && (
             <div className="pt-4 border-t border-surface-300">
               <h3 className="text-sm font-medium text-surface-600 mb-2">Treatment Plan</h3>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-4">
                 <span className="px-3 py-1 bg-brand-500/20 text-brand-700 rounded capitalize">
                   {risk.treatmentPlan}
                 </span>
                 {risk.treatmentDueDate && (
                   <span className="text-surface-600 text-sm flex items-center gap-1">
                     <Clock className="w-4 h-4" />
-                    Due: {new Date(risk.treatmentDueDate).toLocaleDateString()}
+                    Due: {formatDateOnly(risk.treatmentDueDate)}
                   </span>
                 )}
               </div>
@@ -485,7 +501,7 @@ export default function RiskDetail() {
                     />
                   )}
                   <span className="text-surface-900 capitalize font-medium">
-                    {risk.inherentRisk || 'Not assessed'}
+                    {risk.inherentRisk?.replace(/_/g, ' ') || 'Not assessed'}
                   </span>
                 </div>
               </div>
@@ -497,7 +513,7 @@ export default function RiskDetail() {
                       className={`w-3 h-3 rounded-full ${getRiskLevelColor(risk.residualRisk)}`}
                     />
                     <span className="text-surface-900 capitalize font-medium">
-                      {risk.residualRisk}
+                      {risk.residualRisk.replace(/_/g, ' ')}
                     </span>
                   </div>
                 </div>
@@ -576,7 +592,7 @@ export default function RiskDetail() {
       {/* Tabs */}
       <div className="bg-white rounded-xl border border-surface-200">
         {/* Tab Headers */}
-        <div className="flex border-b border-surface-300">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap border-b border-surface-300">
           {[
             { key: 'controls', label: 'Controls', icon: Shield, count: risk.controls.length },
             { key: 'assets', label: 'Assets', icon: Server, count: risk.assets.length },
@@ -585,8 +601,9 @@ export default function RiskDetail() {
           ].map((tab) => (
             <button
               key={tab.key}
+              aria-pressed={activeTab === tab.key}
               onClick={() => setActiveTab(tab.key as any)}
-              className={`flex items-center gap-2 px-4 py-3 border-b-2 transition-colors ${
+              className={`flex items-center justify-center gap-1 px-1 sm:px-4 sm:gap-2 py-3 border-b-2 transition-colors ${
                 activeTab === tab.key
                   ? 'border-brand-500 text-brand-700'
                   : 'border-transparent text-surface-600 hover:text-surface-700'
@@ -727,7 +744,7 @@ export default function RiskDetail() {
                         <div>
                           <h4 className="text-surface-900 font-medium">{scenario.title}</h4>
                           <p className="text-surface-600 mt-1">{scenario.description}</p>
-                          <div className="flex gap-4 mt-2 text-sm">
+                          <div className="flex flex-wrap gap-4 mt-2 text-sm">
                             {scenario.threatActor && (
                               <span className="text-surface-600">
                                 Threat Actor:{' '}
@@ -753,6 +770,7 @@ export default function RiskDetail() {
                           </div>
                         </div>
                         <button
+                          aria-label={`Delete scenario ${scenario.title}`}
                           onClick={() => deleteScenarioMutation.mutate(scenario.id)}
                           className="p-1 hover:bg-surface-300 rounded text-surface-600 hover:text-red-600"
                         >
@@ -1063,7 +1081,7 @@ function TreatmentModal({
 }) {
   const [plan, setPlan] = useState(currentPlan || 'mitigate');
   const [notes, setNotes] = useState(currentNotes || '');
-  const [dueDate, setDueDate] = useState(currentDueDate ? currentDueDate.split('T')[0] : '');
+  const [dueDate, setDueDate] = useState(dateInputValue(currentDueDate));
 
   return (
     <Dialog
@@ -1082,7 +1100,7 @@ function TreatmentModal({
               onSave({
                 treatmentPlan: plan,
                 treatmentNotes: notes,
-                treatmentDueDate: dueDate || undefined,
+                treatmentDueDate: dueDate || null,
               })
             }
             disabled={isPending}
@@ -1100,6 +1118,7 @@ function TreatmentModal({
               <button
                 key={tp.value}
                 type="button"
+                aria-pressed={plan === tp.value}
                 onClick={() => setPlan(tp.value)}
                 className={`p-3 rounded-lg text-left ${
                   plan === tp.value
@@ -1114,8 +1133,15 @@ function TreatmentModal({
           </div>
         </div>
         <div>
-          <label className="block text-sm text-surface-600 mb-2">Due Date</label>
-          <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+          <label htmlFor="treatment-due" className="block text-sm text-surface-600 mb-2">
+            Due Date
+          </label>
+          <Input
+            id="treatment-due"
+            type="date"
+            value={dueDate}
+            onChange={(e) => setDueDate(e.target.value)}
+          />
         </div>
         <div>
           <label className="block text-sm text-surface-600 mb-2">Notes</label>
@@ -1162,7 +1188,12 @@ function ScenarioModal({
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} variant="primary" disabled={isPending}>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            disabled={isPending || !scenario.title.trim() || !scenario.description.trim()}
+          >
             {isPending ? 'Creating...' : 'Create Scenario'}
           </Button>
         </>
@@ -1172,13 +1203,16 @@ function ScenarioModal({
         id={formId}
         onSubmit={(e) => {
           e.preventDefault();
-          onCreate(scenario);
+          if (scenario.title.trim() && scenario.description.trim()) onCreate(scenario);
         }}
         className="space-y-4"
       >
         <div>
-          <label className="block text-sm text-surface-600 mb-2">Title *</label>
+          <label htmlFor="scenario-title" className="block text-sm text-surface-600 mb-2">
+            Title *
+          </label>
           <Input
+            id="scenario-title"
             type="text"
             value={scenario.title}
             onChange={(e) => setScenario((prev) => ({ ...prev, title: e.target.value }))}
@@ -1187,8 +1221,11 @@ function ScenarioModal({
           />
         </div>
         <div>
-          <label className="block text-sm text-surface-600 mb-2">Description *</label>
+          <label htmlFor="scenario-description" className="block text-sm text-surface-600 mb-2">
+            Description *
+          </label>
           <Textarea
+            id="scenario-description"
             value={scenario.description}
             onChange={(e) => setScenario((prev) => ({ ...prev, description: e.target.value }))}
             required
@@ -1243,17 +1280,6 @@ function ScenarioModal({
   );
 }
 
-const CATEGORIES = [
-  { value: 'technical', label: 'Technical' },
-  { value: 'process_compliance', label: 'Process & Compliance' },
-  { value: 'third_party', label: 'Third Party' },
-  { value: 'operational', label: 'Operational' },
-  { value: 'strategic', label: 'Strategic' },
-  { value: 'compliance', label: 'Compliance' },
-  { value: 'security', label: 'Security' },
-  { value: 'financial', label: 'Financial' },
-];
-
 const SOURCES = [
   { value: 'internal_security_reviews', label: 'Internal Security Reviews' },
   { value: 'ad_hoc_discovery', label: 'Ad Hoc Discovery' },
@@ -1261,14 +1287,6 @@ const SOURCES = [
   { value: 'incident_response', label: 'Incident Response' },
   { value: 'policy_exception', label: 'Policy Exception' },
   { value: 'employee_reporting', label: 'Employee Reporting' },
-];
-
-const SEVERITIES = [
-  { value: 'very_low', label: 'Very Low' },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-  { value: 'very_high', label: 'Very High' },
 ];
 
 function EditRiskModal({
@@ -1321,7 +1339,12 @@ function EditRiskModal({
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} variant="primary" disabled={isPending}>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            disabled={isPending || !formData.title.trim() || !formData.description.trim()}
+          >
             {isPending ? 'Saving...' : 'Save Changes'}
           </Button>
         </>
@@ -1331,14 +1354,20 @@ function EditRiskModal({
         id={formId}
         onSubmit={(e) => {
           e.preventDefault();
-          onSave(formData);
+          if (formData.title.trim() && formData.description.trim()) onSave(formData);
         }}
         className="space-y-4"
       >
         {/* Title */}
         <div>
-          <label className="block text-sm font-medium text-surface-700 mb-2">Title *</label>
+          <label
+            htmlFor="edit-risk-title"
+            className="block text-sm font-medium text-surface-700 mb-2"
+          >
+            Title *
+          </label>
           <Input
+            id="edit-risk-title"
             type="text"
             value={formData.title}
             onChange={(e) => setFormData((prev) => ({ ...prev, title: e.target.value }))}
@@ -1348,8 +1377,14 @@ function EditRiskModal({
 
         {/* Description */}
         <div>
-          <label className="block text-sm font-medium text-surface-700 mb-2">Description *</label>
+          <label
+            htmlFor="edit-risk-description"
+            className="block text-sm font-medium text-surface-700 mb-2"
+          >
+            Description *
+          </label>
           <Textarea
+            id="edit-risk-description"
             value={formData.description}
             onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
             required
@@ -1364,7 +1399,7 @@ function EditRiskModal({
             <Select
               value={formData.category}
               onChange={(v) => setFormData((prev) => ({ ...prev, category: v }))}
-              options={CATEGORIES}
+              options={RISK_CATEGORIES}
             />
           </div>
           <div>
@@ -1385,7 +1420,7 @@ function EditRiskModal({
           <Select
             value={formData.initialSeverity}
             onChange={(v) => setFormData((prev) => ({ ...prev, initialSeverity: v }))}
-            options={SEVERITIES}
+            options={RISK_LEVELS}
           />
         </div>
 

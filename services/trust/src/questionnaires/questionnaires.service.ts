@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { CacheService } from '@gigachad-grc/shared';
@@ -14,20 +14,11 @@ interface QuestionnaireFilters {
   priority?: string;
 }
 
-interface QueueItemInput {
-  id: string;
-  title: string;
-  requesterName: string | null;
-  company: string | null;
-  status: QuestionnaireStatus;
-  priority: Priority;
-  dueDate: Date | null;
-  createdAt: Date;
-  _count: { questions: number };
-  questions: { id: string }[];
-}
-
 type TenantScopedQuestionnaireDto = CreateQuestionnaireDto & { organizationId: string };
+
+const queueKey = (org: string) => `questionnaire-dashboard-queue:${org}`;
+const completedStatuses = [QuestionnaireStatus.answered, QuestionnaireStatus.approved];
+const today = () => new Date(new Date().setUTCHours(0, 0, 0, 0));
 
 @Injectable()
 export class QuestionnairesService {
@@ -48,7 +39,8 @@ export class QuestionnairesService {
 
   // Questionnaire CRUD
   async create(createQuestionnaireDto: TenantScopedQuestionnaireDto, userId: string) {
-    const { status, priority, dueDate, metadata, assignedTo, ...restDto } = createQuestionnaireDto;
+    const { status, priority, dueDate, metadata, assignedTo, questions, ...restDto } =
+      createQuestionnaireDto;
     await this.requireAssignee(createQuestionnaireDto.organizationId, assignedTo);
 
     const questionnaire = await this.prisma.questionnaireRequest.create({
@@ -60,12 +52,20 @@ export class QuestionnairesService {
         metadata: metadata as Prisma.InputJsonValue | undefined,
         createdByUser: { connect: { id: userId } },
         ...(assignedTo && { assignedToUser: { connect: { id: assignedTo } } }),
+        // A nested write rolls the request back if any imported question fails.
+        questions: questions && {
+          create: questions.map((text, index) => ({
+            questionNumber: String(index + 1),
+            questionText: text.trim(),
+          })),
+        },
       },
       include: {
         questions: true,
       },
     });
 
+    await this.cache.del(queueKey(questionnaire.organizationId));
     await this.audit.log({
       organizationId: questionnaire.organizationId,
       userId,
@@ -74,7 +74,10 @@ export class QuestionnairesService {
       entityId: questionnaire.id,
       entityName: questionnaire.title,
       description: `Created questionnaire ${questionnaire.title}`,
-      metadata: { requesterEmail: questionnaire.requesterEmail },
+      metadata: {
+        requesterEmail: questionnaire.requesterEmail,
+        questionCount: questionnaire.questions.length,
+      },
     });
 
     return questionnaire;
@@ -83,8 +86,12 @@ export class QuestionnairesService {
   async findAll(organizationId: string, filters?: QuestionnaireFilters) {
     const where: Prisma.QuestionnaireRequestWhereInput = { organizationId, deletedAt: null };
 
-    if (filters?.status) {
-      where.status = filters.status as QuestionnaireStatus;
+    if (filters?.status === 'completed') {
+      where.status = { in: completedStatuses };
+    } else if (filters?.status) {
+      const status = Object.values(QuestionnaireStatus).find((value) => value === filters.status);
+      if (!status) throw new BadRequestException('Unknown questionnaire status');
+      where.status = status;
     }
     if (filters?.assignedTo) {
       where.assignedTo = filters.assignedTo;
@@ -137,6 +144,10 @@ export class QuestionnairesService {
       throw new NotFoundException(`Questionnaire with ID ${id} not found`);
     }
 
+    // The stored numbers are strings, so SQL otherwise returns 1, 10, 11, 2.
+    questionnaire.questions.sort((a, b) =>
+      (a.questionNumber ?? '').localeCompare(b.questionNumber ?? '', 'en', { numeric: true })
+    );
     return questionnaire;
   }
 
@@ -159,16 +170,17 @@ export class QuestionnairesService {
         ...restDto,
         status: status as QuestionnaireStatus | undefined,
         priority: priority as Priority | undefined,
-        dueDate: dueDate ? new Date(dueDate) : undefined,
+        dueDate: dueDate ? new Date(dueDate) : dueDate === null ? null : undefined,
         completedAt: completedAt ? new Date(completedAt) : undefined,
         metadata: metadata as Prisma.InputJsonValue | undefined,
-        ...(assignedTo && { assignee: { connect: { id: assignedTo } } }),
+        ...(assignedTo && { assignedToUser: { connect: { id: assignedTo } } }),
       },
       include: {
         questions: true,
       },
     });
 
+    await this.cache.del(queueKey(organizationId));
     await this.audit.log({
       organizationId: updated.organizationId,
       userId,
@@ -196,6 +208,7 @@ export class QuestionnairesService {
       },
     });
 
+    await this.cache.del(queueKey(organizationId));
     await this.audit.log({
       organizationId: questionnaire.organizationId,
       userId,
@@ -250,6 +263,7 @@ export class QuestionnairesService {
       },
     });
 
+    await this.cache.del(queueKey(organizationId));
     await this.audit.log({
       organizationId: questionnaire.organizationId,
       userId,
@@ -291,28 +305,71 @@ export class QuestionnairesService {
       ...restUpdateDto
     } = updateQuestionDto;
 
-    const updated = await this.prisma.questionnaireQuestion.update({
-      where: { id },
-      data: {
-        ...restUpdateDto,
-        status: qStatus as QuestionStatus | undefined,
-        reviewedAt: updateQuestionDto.reviewedAt
-          ? new Date(updateQuestionDto.reviewedAt)
-          : undefined,
-        ...(qAssignee && { assignee: { connect: { id: qAssignee } } }),
-        ...(reviewedBy && { reviewer: { connect: { id: reviewedBy } } }),
-      },
-      include: {
-        knowledgeBase: {
-          select: {
-            id: true,
-            title: true,
-            answer: true,
+    // A caller may explicitly keep a draft in progress or decline a question.
+    // Leaving the answer blank must never count as a completion.
+    let status = qStatus;
+    if (typeof updateQuestionDto.answerText === 'string') {
+      if (
+        !updateQuestionDto.answerText.trim() &&
+        (!status || status === QuestionStatus.completed)
+      ) {
+        status = QuestionStatus.pending;
+      } else {
+        status ??= QuestionStatus.completed;
+      }
+    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.questionnaireQuestion.update({
+        where: { id },
+        data: {
+          ...restUpdateDto,
+          status,
+          reviewedAt: updateQuestionDto.reviewedAt
+            ? new Date(updateQuestionDto.reviewedAt)
+            : undefined,
+          ...(qAssignee && { assignee: { connect: { id: qAssignee } } }),
+          ...(reviewedBy && { reviewer: { connect: { id: reviewedBy } } }),
+        },
+        include: {
+          knowledgeBase: {
+            select: {
+              id: true,
+              title: true,
+              answer: true,
+            },
           },
         },
-      },
+      });
+
+      if (status) {
+        // Serialize roll-ups for different answers in this request. Answering does
+        // not grant approval or change an explicitly approved request.
+        const parent = await tx.questionnaireRequest.update({
+          where: { id: question.questionnaireId, organizationId, deletedAt: null },
+          data: { updatedAt: new Date() },
+          select: { status: true, questions: { select: { status: true } } },
+        });
+        const done = parent.questions.filter((q) => q.status === QuestionStatus.completed).length;
+        const next =
+          done === 0 && !parent.questions.some((q) => q.status === QuestionStatus.in_progress)
+            ? QuestionnaireStatus.pending
+            : done === parent.questions.length
+              ? QuestionnaireStatus.answered
+              : QuestionnaireStatus.in_progress;
+        if (parent.status !== QuestionnaireStatus.approved && parent.status !== next) {
+          await tx.questionnaireRequest.update({
+            where: { id: question.questionnaireId },
+            data: {
+              status: next,
+              completedAt: next === QuestionnaireStatus.answered ? new Date() : null,
+            },
+          });
+        }
+      }
+      return saved;
     });
 
+    await this.cache.del(queueKey(organizationId));
     await this.audit.log({
       organizationId: question.questionnaire.organizationId,
       userId,
@@ -346,6 +403,7 @@ export class QuestionnairesService {
       where: { id },
     });
 
+    await this.cache.del(queueKey(organizationId));
     await this.audit.log({
       organizationId: question.questionnaire.organizationId,
       userId,
@@ -394,21 +452,22 @@ export class QuestionnairesService {
   // Dashboard stats
   async getStats(organizationId: string) {
     const [total, pending, inProgress, completed, overdue] = await Promise.all([
-      this.prisma.questionnaireRequest.count({ where: { organizationId } }),
+      this.prisma.questionnaireRequest.count({ where: { organizationId, deletedAt: null } }),
       this.prisma.questionnaireRequest.count({
-        where: { organizationId, status: QuestionnaireStatus.pending },
+        where: { organizationId, deletedAt: null, status: QuestionnaireStatus.pending },
       }),
       this.prisma.questionnaireRequest.count({
-        where: { organizationId, status: QuestionnaireStatus.in_progress },
+        where: { organizationId, deletedAt: null, status: QuestionnaireStatus.in_progress },
       }),
       this.prisma.questionnaireRequest.count({
-        where: { organizationId, status: QuestionnaireStatus.approved },
+        where: { organizationId, deletedAt: null, status: { in: completedStatuses } },
       }),
       this.prisma.questionnaireRequest.count({
         where: {
           organizationId,
+          deletedAt: null,
           status: { in: [QuestionnaireStatus.pending, QuestionnaireStatus.in_progress] },
-          dueDate: { lt: new Date() },
+          dueDate: { lt: today() },
         },
       }),
     ]);
@@ -446,7 +505,7 @@ export class QuestionnairesService {
       }),
       // Completed
       this.prisma.questionnaireRequest.count({
-        where: { organizationId, deletedAt: null, status: QuestionnaireStatus.approved },
+        where: { organizationId, deletedAt: null, status: { in: completedStatuses } },
       }),
       // Average questions per questionnaire
       this.prisma.questionnaireQuestion.groupBy({
@@ -471,7 +530,7 @@ export class QuestionnairesService {
         where: {
           organizationId,
           deletedAt: null,
-          status: QuestionnaireStatus.approved,
+          status: { in: completedStatuses },
           completedAt: { gte: startDate, lte: endDate },
         },
         select: { completedAt: true },
@@ -481,7 +540,7 @@ export class QuestionnairesService {
         where: {
           organizationId,
           deletedAt: null,
-          status: QuestionnaireStatus.approved,
+          status: { in: completedStatuses },
           completedAt: { not: null },
         },
         select: { createdAt: true, completedAt: true, priority: true },
@@ -567,7 +626,7 @@ export class QuestionnairesService {
   // Get dashboard data for trust analyst queue widget
   // PERFORMANCE: Cached for 60s + all queries run in parallel for ~4x faster response
   async getDashboardQueue(organizationId: string, userId?: string) {
-    const cacheKey = `questionnaire-dashboard-queue:${organizationId}`;
+    const cacheKey = queueKey(organizationId);
 
     return this.cache.getOrSet(
       cacheKey,
@@ -580,7 +639,7 @@ export class QuestionnairesService {
    * Uncached implementation of getDashboardQueue
    */
   private async getDashboardQueueUncached(organizationId: string, _userId?: string) {
-    const now = new Date();
+    const now = today();
     const oneWeekFromNow = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
     const twoWeeksFromNow = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
 
@@ -655,7 +714,7 @@ export class QuestionnairesService {
     ]);
 
     // Format results with progress calculation
-    const formatItem = (item: QueueItemInput) => ({
+    const formatItem = (item: (typeof overdue)[number]) => ({
       id: item.id,
       title: item.title,
       requesterName: item.requesterName,

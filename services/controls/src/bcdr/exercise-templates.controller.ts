@@ -2,7 +2,11 @@ import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards } fro
 import { CurrentUser, UserContext } from '@gigachad-grc/shared';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiParam } from '@nestjs/swagger';
 import { ExerciseTemplatesService } from './exercise-templates.service';
-import { CreateExerciseTemplateDto, ExerciseTemplateFilterDto } from './dto/bcdr.dto';
+import {
+  CreateExerciseTemplateDto,
+  ExerciseTemplateFilterDto,
+  UpdateExerciseTemplateDto,
+} from './dto/bcdr.dto';
 import { DevAuthGuard } from '../auth/dev-auth.guard';
 
 /**
@@ -118,7 +122,7 @@ export class ExerciseTemplatesController {
   @ApiResponse({ status: 409, description: 'Cannot modify global template' })
   async updateTemplate(
     @Param('id') id: string,
-    @Body() dto: Partial<CreateExerciseTemplateDto>,
+    @Body() dto: UpdateExerciseTemplateDto,
     @CurrentUser() user: UserContext
   ) {
     return this.templatesService.update(

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { tasksApi, usersApi } from '@/lib/api';
+import { dateInputValue, formatDateOnly } from '@/lib/date';
 import toast from 'react-hot-toast';
 import {
   ClipboardDocumentListIcon,
@@ -49,19 +50,20 @@ const PRIORITY_OPTIONS: PriorityOption[] = [
 const STATUS_SELECT_OPTIONS = STATUS_OPTIONS.map((s) => ({ value: s.value, label: s.label }));
 const PRIORITY_SELECT_OPTIONS = PRIORITY_OPTIONS.map((p) => ({ value: p.value, label: p.label }));
 
+const EMPTY_TASK = { title: '', description: '', priority: 'medium', assigneeId: '', dueDate: '' };
+
 export default function TasksPanel({ entityType, entityId }: TasksPanelProps) {
   const queryClient = useQueryClient();
   const [isCreating, setIsCreating] = useState(false);
   const [editingTask, setEditingTask] = useState<string | null>(null);
-  const [newTask, setNewTask] = useState({
-    title: '',
-    description: '',
-    priority: 'medium',
-    assigneeId: '',
-    dueDate: '',
-  });
+  const [newTask, setNewTask] = useState(EMPTY_TASK);
 
-  const { data: tasks = [], isLoading } = useQuery({
+  const {
+    data: tasks = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ['tasks', entityType, entityId],
     queryFn: () => tasksApi.list({ entityType, entityId }).then((res) => res.data),
     enabled: !!entityId,
@@ -82,7 +84,7 @@ export default function TasksPanel({ entityType, entityId }: TasksPanelProps) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks', entityType, entityId] });
       setIsCreating(false);
-      setNewTask({ title: '', description: '', priority: 'medium', assigneeId: '', dueDate: '' });
+      setNewTask(EMPTY_TASK);
       toast.success('Task created');
     },
     onError: () => {
@@ -114,7 +116,7 @@ export default function TasksPanel({ entityType, entityId }: TasksPanelProps) {
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTask.title.trim()) return;
+    if (!newTask.title.trim() || createMutation.isPending) return;
     createMutation.mutate({
       title: newTask.title.trim(),
       description: newTask.description.trim() || undefined,
@@ -130,7 +132,7 @@ export default function TasksPanel({ entityType, entityId }: TasksPanelProps) {
   );
 
   return (
-    <div className="space-y-4">
+    <section className="space-y-4" aria-label="Tasks">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <ClipboardDocumentListIcon className="w-5 h-5 text-surface-600" />
@@ -138,7 +140,7 @@ export default function TasksPanel({ entityType, entityId }: TasksPanelProps) {
             Tasks ({openTasks.length} open)
           </h3>
         </div>
-        {!isCreating && (
+        {!isCreating && entityId && (
           <Button
             variant="outline"
             size="sm"
@@ -154,25 +156,31 @@ export default function TasksPanel({ entityType, entityId }: TasksPanelProps) {
       {isCreating && (
         <form onSubmit={handleCreate} className="card p-4 space-y-3">
           <Input
+            label="Task title"
+            aria-label="Task title"
+            required
             value={newTask.title}
             onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
             placeholder="Task title..."
             autoFocus
           />
           <Textarea
+            label="Task description"
             value={newTask.description}
             onChange={(e) => setNewTask({ ...newTask, description: e.target.value })}
             placeholder="Description (optional)"
             className="h-16 min-h-0"
           />
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <Select
+              label="Priority"
               value={newTask.priority}
               onChange={(value) => setNewTask({ ...newTask, priority: value })}
               options={PRIORITY_SELECT_OPTIONS}
               size="sm"
             />
             <Select
+              label="Assignee"
               value={newTask.assigneeId}
               onChange={(value) => setNewTask({ ...newTask, assigneeId: value })}
               options={assigneeOptions}
@@ -180,6 +188,7 @@ export default function TasksPanel({ entityType, entityId }: TasksPanelProps) {
             />
             <Input
               type="date"
+              label="Due date"
               value={newTask.dueDate}
               onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })}
               inputSize="sm"
@@ -190,7 +199,11 @@ export default function TasksPanel({ entityType, entityId }: TasksPanelProps) {
               type="button"
               variant="secondary"
               size="sm"
-              onClick={() => setIsCreating(false)}
+              disabled={createMutation.isPending}
+              onClick={() => {
+                setNewTask(EMPTY_TASK);
+                setIsCreating(false);
+              }}
             >
               Cancel
             </Button>
@@ -207,7 +220,16 @@ export default function TasksPanel({ entityType, entityId }: TasksPanelProps) {
 
       {/* Tasks List */}
       {isLoading ? (
-        <div className="text-center py-4 text-surface-500">Loading tasks...</div>
+        <div role="status" className="text-center py-4 text-surface-500">
+          Loading tasks...
+        </div>
+      ) : isError ? (
+        <div role="alert" className="text-center py-4 text-sm">
+          Could not load tasks.{' '}
+          <Button type="button" variant="link" onClick={() => refetch()}>
+            Try again
+          </Button>
+        </div>
       ) : tasks.length === 0 ? (
         <div className="text-center py-4 text-surface-500 text-sm">
           No tasks yet. Create one to track work items.
@@ -217,7 +239,7 @@ export default function TasksPanel({ entityType, entityId }: TasksPanelProps) {
           {/* Open Tasks */}
           {openTasks.map((task: any) => (
             <TaskCard
-              key={task.id}
+              key={`${task.id}:${editingTask === task.id ? 'edit' : 'view'}`}
               task={task}
               users={users}
               isEditing={editingTask === task.id}
@@ -254,7 +276,7 @@ export default function TasksPanel({ entityType, entityId }: TasksPanelProps) {
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -277,13 +299,14 @@ function TaskCard({
   onDelete: () => void;
   isUpdating: boolean;
 }) {
+  const dueDay = dateInputValue(task.dueDate);
   const [editData, setEditData] = useState({
     title: task.title,
     description: task.description || '',
     status: task.status,
     priority: task.priority,
     assigneeId: task.assigneeId || '',
-    dueDate: task.dueDate ? task.dueDate.split('T')[0] : '',
+    dueDate: dueDay,
   });
 
   const statusConfig = STATUS_OPTIONS.find((s) => s.value === task.status) || STATUS_OPTIONS[0];
@@ -295,37 +318,50 @@ function TaskCard({
     ...users.map((user: any) => ({ value: user.id, label: user.displayName })),
   ];
 
+  const editable = task.status === 'open' || task.status === 'in_progress';
   const isOverdue =
-    task.dueDate && new Date(task.dueDate) < new Date() && task.status !== 'completed';
+    editable &&
+    dueDay &&
+    new Date(`${dueDay}T00:00:00`).getTime() < new Date().setHours(0, 0, 0, 0);
 
   if (isEditing) {
     return (
       <div className="card p-3 space-y-2">
         <Input
+          label="Task title"
+          aria-label="Task title"
+          autoFocus
+          required
+          aria-invalid={!editData.title.trim()}
           value={editData.title}
           onChange={(e) => setEditData({ ...editData, title: e.target.value })}
           inputSize="sm"
         />
+        {!editData.title.trim() && <p role="alert">Task title is required.</p>}
         <Textarea
+          label="Task description"
           value={editData.description}
           onChange={(e) => setEditData({ ...editData, description: e.target.value })}
           placeholder="Description"
           className="h-16 min-h-0 text-sm"
         />
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Select
+            label="Status"
             value={editData.status}
             onChange={(value) => setEditData({ ...editData, status: value })}
             options={STATUS_SELECT_OPTIONS}
             size="sm"
           />
           <Select
+            label="Priority"
             value={editData.priority}
             onChange={(value) => setEditData({ ...editData, priority: value })}
             options={PRIORITY_SELECT_OPTIONS}
             size="sm"
           />
           <Select
+            label="Assignee"
             value={editData.assigneeId}
             onChange={(value) => setEditData({ ...editData, assigneeId: value })}
             options={assigneeOptions}
@@ -333,25 +369,35 @@ function TaskCard({
           />
           <Input
             type="date"
+            label="Due date"
             value={editData.dueDate}
             onChange={(e) => setEditData({ ...editData, dueDate: e.target.value })}
             inputSize="sm"
           />
         </div>
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" size="sm" onClick={onCancelEdit}>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={onCancelEdit}
+            disabled={isUpdating}
+          >
             Cancel
           </Button>
           <Button
+            type="button"
             size="sm"
             onClick={() =>
               onUpdate({
                 ...editData,
+                title: editData.title.trim(),
+                description: editData.description.trim(),
                 assigneeId: editData.assigneeId || null,
                 dueDate: editData.dueDate || null,
               })
             }
-            disabled={isUpdating}
+            disabled={isUpdating || !editData.title.trim()}
           >
             {isUpdating ? 'Saving...' : 'Save'}
           </Button>
@@ -363,10 +409,10 @@ function TaskCard({
   return (
     <div
       className={clsx(
-        'card p-3 cursor-pointer hover:bg-surface-100 transition-colors',
+        'card relative p-3 transition-colors',
+        editable && 'hover:bg-surface-100 focus-within:ring-2 focus-within:ring-brand-500',
         task.status === 'completed' && 'opacity-60'
       )}
-      onClick={onEdit}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
@@ -384,7 +430,17 @@ function TaskCard({
               task.status === 'completed' && 'line-through'
             )}
           >
-            {task.title}
+            {editable ? (
+              <button
+                type="button"
+                onClick={onEdit}
+                className="text-left after:absolute after:inset-0"
+              >
+                {task.title}
+              </button>
+            ) : (
+              task.title
+            )}
           </p>
           {task.description && (
             <p className="text-xs text-surface-500 mt-1 line-clamp-2">{task.description}</p>
@@ -399,15 +455,17 @@ function TaskCard({
             {task.dueDate && (
               <span className={clsx('flex items-center gap-1', isOverdue && 'text-red-600')}>
                 <CalendarIcon className="w-3 h-3" />
-                {new Date(task.dueDate).toLocaleDateString()}
+                {formatDateOnly(task.dueDate)}
                 {isOverdue && ' (Overdue)'}
               </span>
             )}
           </div>
         </div>
-        <div className="flex items-center gap-1">
-          {task.status !== 'completed' && (
+        <div className="relative flex items-center gap-1">
+          {editable && (
             <button
+              type="button"
+              disabled={isUpdating}
               onClick={(e) => {
                 e.stopPropagation();
                 onUpdate({ status: 'completed' });
@@ -419,6 +477,7 @@ function TaskCard({
             </button>
           )}
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               onDelete();

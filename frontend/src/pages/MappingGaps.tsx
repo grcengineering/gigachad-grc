@@ -368,6 +368,7 @@ export default function MappingGaps() {
       </div>
 
       <Tabs
+        className="flex-wrap"
         tabs={[
           {
             label: `Requirements → Controls (${requirementGaps.length})`,

@@ -239,12 +239,12 @@ export class AssessmentsService {
       data.status = toAssessmentStatus(status);
     }
 
-    if (dueDate) {
-      data.dueDate = new Date(dueDate);
+    if (dueDate !== undefined) {
+      data.dueDate = dueDate ? new Date(dueDate) : null;
     }
 
-    if (completedAt) {
-      data.completedAt = new Date(completedAt);
+    if (completedAt !== undefined) {
+      data.completedAt = completedAt ? new Date(completedAt) : null;
     }
 
     if (responses !== undefined) {
@@ -256,7 +256,7 @@ export class AssessmentsService {
     }
 
     // If status is being changed to 'completed', set completedAt if not provided
-    if (status === 'completed' && !data.completedAt) {
+    if (status === 'completed' && currentAssessment.status !== 'completed' && !data.completedAt) {
       data.completedAt = new Date();
     }
 

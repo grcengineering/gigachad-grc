@@ -29,12 +29,7 @@ import {
   BulkUploadControlsDto,
   BulkUploadResultDto,
 } from './dto/control.dto';
-import {
-  Roles,
-  RolesGuard,
-  CurrentUser,
-  UserContext,
-} from '@gigachad-grc/shared';
+import { Roles, RolesGuard, CurrentUser, UserContext } from '@gigachad-grc/shared';
 import { DevAuthGuard } from '../auth/dev-auth.guard';
 
 @ApiTags('controls')
@@ -47,10 +42,7 @@ export class ControlsController {
   @Get()
   @ApiOperation({ summary: 'List all controls' })
   @ApiResponse({ status: 200, description: 'Returns paginated list of controls' })
-  async findAll(
-    @CurrentUser() user: UserContext,
-    @Query() filters: ControlFilterDto,
-  ) {
+  async findAll(@CurrentUser() user: UserContext, @Query() filters: ControlFilterDto) {
     // Use light endpoint by default for better performance
     // Full data is loaded on individual control detail pages
     return this.controlsService.findAllLight(user.organizationId, filters);
@@ -59,17 +51,14 @@ export class ControlsController {
   @Get('full')
   @ApiOperation({ summary: 'List all controls with full details (for exports)' })
   @ApiResponse({ status: 200, description: 'Returns paginated list of controls with full details' })
-  async findAllFull(
-    @CurrentUser() user: UserContext,
-    @Query() filters: ControlFilterDto,
-  ) {
+  async findAllFull(@CurrentUser() user: UserContext, @Query() filters: ControlFilterDto) {
     return this.controlsService.findAll(user.organizationId, filters);
   }
 
   @Get('categories')
   @ApiOperation({ summary: 'Get control categories with counts' })
-  async getCategories() {
-    return this.controlsService.getCategories();
+  async getCategories(@CurrentUser() user: UserContext) {
+    return this.controlsService.getCategories(user.organizationId);
   }
 
   @Get('tags')
@@ -83,10 +72,7 @@ export class ControlsController {
   @ApiParam({ name: 'id', description: 'Control ID' })
   @ApiResponse({ status: 200, description: 'Returns control details' })
   @ApiResponse({ status: 404, description: 'Control not found' })
-  async findOne(
-    @Param('id') id: string,
-    @CurrentUser() user: UserContext,
-  ) {
+  async findOne(@Param('id') id: string, @CurrentUser() user: UserContext) {
     return this.controlsService.findOne(id, user.organizationId);
   }
 
@@ -95,15 +81,8 @@ export class ControlsController {
   @ApiOperation({ summary: 'Create a custom control' })
   @ApiResponse({ status: 201, description: 'Control created successfully' })
   @ApiResponse({ status: 409, description: 'Control ID already exists' })
-  async create(
-    @CurrentUser() user: UserContext,
-    @Body() dto: CreateControlDto,
-  ) {
-    return this.controlsService.create(
-      user.organizationId,
-      user.userId,
-      dto,
-    );
+  async create(@CurrentUser() user: UserContext, @Body() dto: CreateControlDto) {
+    return this.controlsService.create(user.organizationId, user.userId, dto);
   }
 
   @Put(':id')
@@ -116,7 +95,7 @@ export class ControlsController {
   async update(
     @Param('id') id: string,
     @CurrentUser() user: UserContext,
-    @Body() dto: UpdateControlDto,
+    @Body() dto: UpdateControlDto
   ) {
     return this.controlsService.update(id, user.organizationId, dto);
   }
@@ -128,10 +107,7 @@ export class ControlsController {
   @ApiResponse({ status: 200, description: 'Control deleted successfully' })
   @ApiResponse({ status: 404, description: 'Control not found' })
   @ApiResponse({ status: 409, description: 'Cannot delete system controls' })
-  async delete(
-    @Param('id') id: string,
-    @CurrentUser() user: UserContext,
-  ) {
+  async delete(@Param('id') id: string, @CurrentUser() user: UserContext) {
     return this.controlsService.delete(id, user.organizationId);
   }
 
@@ -143,21 +119,17 @@ export class ControlsController {
   @ApiResponse({ status: 400, description: 'Invalid data format' })
   async bulkUpload(
     @CurrentUser() user: UserContext,
-    @Body() dto: BulkUploadControlsDto,
+    @Body() dto: BulkUploadControlsDto
   ): Promise<BulkUploadResultDto> {
-    return this.controlsService.bulkUpload(
-      user.organizationId,
-      user.userId,
-      dto,
-    );
+    return this.controlsService.bulkUpload(user.organizationId, user.userId, dto);
   }
 
   @Post('bulk/csv')
   @Roles('admin', 'compliance_manager')
   @ApiOperation({ summary: 'Bulk upload controls from CSV content' })
   @ApiConsumes('text/csv', 'application/json')
-  @ApiBody({ 
-    schema: { 
+  @ApiBody({
+    schema: {
       type: 'object',
       properties: {
         csv: { type: 'string', description: 'CSV content' },
@@ -170,18 +142,14 @@ export class ControlsController {
   @ApiResponse({ status: 400, description: 'Invalid CSV format' })
   async bulkUploadCSV(
     @CurrentUser() user: UserContext,
-    @Body() body: { csv: string; skipExisting?: boolean; updateExisting?: boolean },
+    @Body() body: { csv: string; skipExisting?: boolean; updateExisting?: boolean }
   ): Promise<BulkUploadResultDto> {
     const controls = this.controlsService.parseCSV(body.csv);
-    return this.controlsService.bulkUpload(
-      user.organizationId,
-      user.userId,
-      {
-        controls,
-        skipExisting: body.skipExisting,
-        updateExisting: body.updateExisting,
-      },
-    );
+    return this.controlsService.bulkUpload(user.organizationId, user.userId, {
+      controls,
+      skipExisting: body.skipExisting,
+      updateExisting: body.updateExisting,
+    });
   }
 
   @Get('bulk/template')
@@ -194,4 +162,3 @@ export class ControlsController {
     res.send(template);
   }
 }
-

@@ -60,6 +60,7 @@ export class RequestsService {
       status?: string;
       assignedTo?: string;
       category?: string;
+      priority?: string;
     }
   ) {
     const where: Record<string, unknown> = { organizationId, deletedAt: null };
@@ -75,6 +76,9 @@ export class RequestsService {
     }
     if (filters?.category) {
       where.category = filters.category;
+    }
+    if (filters?.priority) {
+      where.priority = filters.priority;
     }
 
     return this.prisma.auditRequest.findMany({

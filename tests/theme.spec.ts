@@ -7,14 +7,19 @@ test.describe('theme preferences', () => {
     await page.reload();
     await page.getByRole('button', { name: 'Appearance' }).click();
 
-    await page.getByRole('button', { name: 'System' }).click();
+    const theme = page.getByRole('button', { name: 'Theme', exact: true });
+    await expect(theme).toHaveText('System');
+    await theme.click();
     await page.getByRole('option', { name: 'Dark' }).click();
 
+    await expect(theme).toHaveText('Dark');
     await expect(page.locator('html')).toHaveClass(/dark/);
     await expect.poll(() => page.evaluate(() => localStorage.getItem('theme'))).toBe('dark');
 
     await page.reload();
     await expect(page.locator('html')).toHaveClass(/dark/);
+    await page.getByRole('button', { name: 'Appearance' }).click();
+    await expect(theme).toHaveText('Dark');
   });
 
   test('system mode follows the browser color scheme', async ({ page }) => {

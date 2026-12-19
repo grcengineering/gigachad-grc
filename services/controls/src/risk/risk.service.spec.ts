@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { validate } from 'class-validator';
 import { RiskService } from './risk.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -14,6 +15,9 @@ import {
   RiskSource,
   InitialSeverity,
   RiskIntakeStatus,
+  RiskTreatmentStatus,
+  TreatmentDecision,
+  ValidateRiskDto,
 } from './dto/risk.dto';
 import { CacheService } from '@gigachad-grc/shared';
 
@@ -56,6 +60,7 @@ describe('RiskService', () => {
     },
     riskHistory: {
       create: jest.fn(),
+      findFirst: jest.fn(),
       findMany: jest.fn(),
     },
     control: {
@@ -126,6 +131,111 @@ describe('RiskService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  describe('register and workflow regressions', () => {
+    it('rejects whitespace in required intake fields, edits and rejection reasons', async () => {
+      const create = Object.assign(new CreateRiskDto(), { title: '  ', description: '\n' });
+      expect((await validate(create)).map((error) => error.property)).toEqual([
+        'title',
+        'description',
+      ]);
+      const edit = Object.assign(new UpdateRiskDto(), { description: '  ' });
+      expect((await validate(edit)).map((error) => error.property)).toEqual(['description']);
+      const reject = Object.assign(new ValidateRiskDto(), { approved: false, reason: ' ' });
+      expect((await validate(reject)).map((error) => error.property)).toEqual(['reason']);
+      expect(await validate(Object.assign(new ValidateRiskDto(), { approved: true }))).toHaveLength(
+        0
+      );
+    });
+
+    it('applies dashboard slices to both count and results without using them as intake statuses', async () => {
+      mockPrismaService.risk.findMany.mockResolvedValue([]);
+      mockPrismaService.risk.count.mockResolvedValue(0);
+      await service.findAllLight('org-1', { isOpen: 'true', category: RiskCategory.TECHNICAL });
+      const where = mockPrismaService.risk.findMany.mock.calls[0][0].where;
+      expect(where).toMatchObject({
+        organizationId: 'org-1',
+        deletedAt: null,
+        category: 'technical',
+      });
+      expect(where.status.in).toContain(RiskIntakeStatus.RISK_IDENTIFIED);
+      expect(where.status.in).not.toContain(RiskIntakeStatus.NOT_A_RISK);
+      expect(mockPrismaService.risk.count).toHaveBeenCalledWith({ where });
+      await service.findAllLight('org-1', { treatment: 'mitigated_this_month' });
+      const slice = mockPrismaService.risk.findMany.mock.calls[1][0].where;
+      expect(slice.treatment).toEqual({
+        status: RiskTreatmentStatus.RISK_MITIGATION_COMPLETE,
+        mitigationActualDate: { gte: expect.any(Date), lte: expect.any(Date) },
+      });
+      expect(slice.treatment.mitigationActualDate.gte.getUTCDate()).toBe(1);
+      expect(mockPrismaService.risk.count).toHaveBeenCalledWith({ where: slice });
+    });
+
+    it('uses inclusive historical UTC days and the selected risk filters for trends', async () => {
+      mockPrismaService.riskHistory.findMany.mockResolvedValueOnce([
+        { action: 'risk_submitted', changedAt: new Date('2020-02-29T23:59:59.999Z') },
+      ]);
+      const trends = await service.getTrend('org-1', 90, {
+        periodStart: '2020-02-29',
+        periodEnd: '2020-02-29',
+        category: RiskCategory.TECHNICAL,
+        status: RiskIntakeStatus.NOT_A_RISK,
+      });
+      expect(mockPrismaService.riskHistory.findMany.mock.calls[0][0].where).toMatchObject({
+        risk: {
+          organizationId: 'org-1',
+          deletedAt: null,
+          category: 'technical',
+          status: 'not_a_risk',
+        },
+        changedAt: {
+          gte: new Date('2020-02-29T00:00:00Z'),
+          lte: new Date('2020-02-29T23:59:59.999Z'),
+        },
+      });
+      expect(trends).toEqual([
+        { week: '2020-02-23', created: 1, assessed: 0, mitigated: 0, accepted: 0 },
+      ]);
+      await expect(
+        service.getTrend('org-1', 90, {
+          periodStart: '2020-03-01',
+          periodEnd: '2020-02-29',
+        })
+      ).rejects.toThrow('valid date range');
+    });
+
+    it('records the plan date without starting an assessment and reads it from the latest revision', async () => {
+      const risk = {
+        id: 'risk-1',
+        riskId: 'RISK-1',
+        title: 'Example',
+        assets: [],
+        history: [],
+        controls: [],
+        scenarios: [],
+      };
+      const updated = { ...risk, treatmentPlan: 'mitigate' };
+      mockPrismaService.risk.findFirst.mockResolvedValueOnce(risk).mockResolvedValueOnce(updated);
+      mockPrismaService.risk.update.mockResolvedValueOnce(updated);
+      mockPrismaService.$transaction.mockImplementationOnce((ops) => Promise.all(ops));
+      await service.updateTreatment(
+        'risk-1',
+        'org-1',
+        {
+          treatmentPlan: TreatmentDecision.MITIGATE,
+          treatmentDueDate: '2027-03-12',
+        },
+        'user-1'
+      );
+      const revision = mockPrismaService.riskHistory.create.mock.calls[0][0].data;
+      expect(revision.changes.treatmentDueDate).toBe('2027-03-12T00:00:00.000Z');
+      mockPrismaService.riskHistory.findFirst.mockResolvedValueOnce(revision);
+      const detail = await service.findOne('risk-1', 'org-1');
+      expect(detail.treatmentDueDate).toEqual(new Date('2027-03-12T00:00:00.000Z'));
+      expect(mockPrismaService.riskTreatment.create).not.toHaveBeenCalled();
+      expect(mockCacheService.del).toHaveBeenCalledWith('risk:dashboard:org-1');
+    });
   });
 
   describe('findAll', () => {

@@ -1,10 +1,35 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import { EvidenceFilterDto, UploadEvidenceDto } from './dto/evidence.dto';
 import {
   EvidenceController,
   EVIDENCE_MAX_BYTES,
   EVIDENCE_MIME_ALLOWLIST,
   evidenceFileFilter,
 } from './evidence.controller';
+
+describe('Evidence request fields', () => {
+  const pipe = new ValidationPipe({
+    transform: true,
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transformOptions: { enableImplicitConversion: true },
+  });
+  const query = (type: string | string[]) =>
+    pipe.transform({ type }, { type: 'query', metatype: EvidenceFilterDto });
+
+  it('normalizes one or multiple type filters and validates the individual values', async () => {
+    await expect(query('document')).resolves.toMatchObject({ type: ['document'] });
+    await expect(query(['log', 'report'])).resolves.toMatchObject({ type: ['log', 'report'] });
+    await expect(query('unknown')).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('normalizes a single multipart link before validating the control ID', async () => {
+    const controlIds = 'e18898bf-2493-4e97-85ec-bc77c35474ef';
+    const metadata = { title: 'Snapshot', type: 'document', controlIds };
+    await expect(pipe.transform(metadata, { type: 'body', metatype: UploadEvidenceDto }))
+      .resolves.toMatchObject({ controlIds: [controlIds] });
+  });
+});
 
 describe('evidenceFileFilter', () => {
   function runFilter(mimetype: string) {

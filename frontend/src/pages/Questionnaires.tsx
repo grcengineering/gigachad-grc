@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { Plus, MessageSquare } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { questionnairesApi } from '@/lib/api';
+import { formatDateOnly } from '@/lib/date';
+import { priorityLabel, questionnaireStatus } from '@/lib/trust';
 import {
   Button,
   Badge,
@@ -30,12 +32,14 @@ interface Questionnaire {
 }
 
 const STATUS_VARIANT: Record<string, BadgeVariant> = {
-  completed: 'success',
+  answered: 'success',
+  approved: 'success',
   in_progress: 'info',
   pending: 'warning',
 };
 
 const PRIORITY_VARIANT: Record<string, BadgeVariant> = {
+  critical: 'danger',
   urgent: 'danger',
   high: 'danger',
   medium: 'warning',
@@ -53,7 +57,12 @@ export default function Questionnaires() {
   const [filter, setFilter] = useState('all');
   const navigate = useNavigate();
 
-  const { data: questionnaires = [], isLoading } = useQuery<Questionnaire[]>({
+  const {
+    data: questionnaires = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery<Questionnaire[]>({
     queryKey: ['questionnaires', filter],
     queryFn: () =>
       questionnairesApi
@@ -63,9 +72,7 @@ export default function Questionnaires() {
 
   const getCompletion = (questions: { status: string }[]) => {
     if (questions.length === 0) return 0;
-    const answered = questions.filter(
-      (q) => q.status === 'answered' || q.status === 'approved'
-    ).length;
+    const answered = questions.filter((q) => q.status === 'completed').length;
     return Math.round((answered / questions.length) * 100);
   };
 
@@ -98,7 +105,7 @@ export default function Questionnaires() {
     },
     {
       id: 'priority',
-      accessorKey: 'priority',
+      accessorFn: (request) => priorityLabel(request.priority),
       header: 'Priority',
       mobileLabel: 'Priority',
       cell: ({ row }) => (
@@ -107,13 +114,13 @@ export default function Questionnaires() {
           dot
           className="capitalize"
         >
-          {row.original.priority}
+          {priorityLabel(row.original.priority)}
         </Badge>
       ),
     },
     {
       id: 'status',
-      accessorKey: 'status',
+      accessorFn: (request) => questionnaireStatus(request.status),
       header: 'Status',
       mobileLabel: 'Status',
       cell: ({ row }) => (
@@ -122,7 +129,7 @@ export default function Questionnaires() {
           dot
           className="capitalize"
         >
-          {row.original.status.replace(/_/g, ' ')}
+          {questionnaireStatus(row.original.status)}
         </Badge>
       ),
     },
@@ -150,9 +157,7 @@ export default function Questionnaires() {
       header: 'Due Date',
       mobileLabel: 'Due Date',
       cell: ({ row }) => (
-        <span className="text-surface-700">
-          {row.original.dueDate ? new Date(row.original.dueDate).toLocaleDateString() : '—'}
-        </span>
+        <span className="text-surface-700">{formatDateOnly(row.original.dueDate)}</span>
       ),
     },
   ];
@@ -178,7 +183,11 @@ export default function Questionnaires() {
         onChange={(i) => setFilter(TAB_FILTERS[i].value)}
         tabs={TAB_FILTERS.map((t) => ({
           label: t.label,
-          content: (
+          content: isError ? (
+            <div role="alert">
+              Could not load questionnaires. <Button onClick={() => refetch()}>Try again</Button>
+            </div>
+          ) : (
             <DataTable
               data={questionnaires}
               columns={columns}

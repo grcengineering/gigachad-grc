@@ -13,7 +13,7 @@ Business Continuity and Disaster Recovery (BC/DR) module documentation.
 
 ## Enhanced Features
 
-- [BIA Wizard](bia-wizard.md) - Guided business impact analysis questionnaire
+- [Business impact analysis](bia-wizard.md) - Impact ratings and recovery objectives on the process form
 - [Plan Attestations](attestations.md) - Formal plan sign-off workflow
 - [Exercise Templates](exercise-templates.md) - Pre-built tabletop exercise scenarios
 - [Recovery Teams](recovery-teams.md) - Team roster management
@@ -22,10 +22,10 @@ Business Continuity and Disaster Recovery (BC/DR) module documentation.
 
 ## Quick Start
 
-1. **Assess Your Processes**: Use the [BIA Wizard](bia-wizard.md) to identify critical business processes
+1. **Assess Your Processes**: Use [Add Process](bia-wizard.md) to record criticality, impact ratings and recovery objectives
 2. **Create Recovery Plans**: Document recovery procedures in [BC/DR Plans](plans.md)
 3. **Define Teams**: Set up [Recovery Teams](recovery-teams.md) for incident response
-4. **Test Your Plans**: Schedule [DR Tests](dr-tests.md) using [Exercise Templates](exercise-templates.md)
+4. **Test Your Plans**: Open a plan's **Test Results** tab to schedule a linked [DR Test](dr-tests.md)
 5. **Track Vendor Gaps**: Monitor [Vendor Dependencies](vendor-dependencies.md) for recovery capability gaps
 6. **Manage Incidents**: Use [Incidents](incidents.md) for real events or drills
 

@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Plus, BookOpen, Search, Upload, Download } from 'lucide-react';
 import { knowledgeBaseApi } from '@/lib/api';
+import { knowledgeEntries } from '@/lib/trustImport';
+import { trustError } from '@/lib/trust';
 import toast from 'react-hot-toast';
 import {
   Button,
@@ -47,58 +49,6 @@ const CATEGORY_OPTS = [
   { value: 'technical', label: 'Technical' },
   { value: 'operational', label: 'Operational' },
 ];
-
-interface ParsedEntry {
-  tags?: string[];
-  isPublic?: boolean;
-  [key: string]: string | string[] | boolean | undefined;
-}
-
-function parseCsvLine(line: string): string[] {
-  const result: string[] = [];
-  let current = '';
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '"') inQuotes = !inQuotes;
-    else if (ch === ',' && !inQuotes) {
-      result.push(current.trim());
-      current = '';
-    } else {
-      current += ch;
-    }
-  }
-  result.push(current.trim());
-  return result;
-}
-
-function parseCsv(csvText: string): ParsedEntry[] {
-  const lines = csvText.trim().split('\n');
-  const headers = parseCsvLine(lines[0]);
-  const entries: ParsedEntry[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    if (!lines[i].trim()) continue;
-    const values = parseCsvLine(lines[i]);
-    const entry: ParsedEntry = {};
-    headers.forEach((header, index) => {
-      const value = values[index];
-      if (value) {
-        if (header === 'tags') {
-          entry.tags = value
-            .split(';')
-            .map((t) => t.trim())
-            .filter(Boolean);
-        } else if (header === 'isPublic') {
-          entry.isPublic = value.toLowerCase() === 'true' || value === '1';
-        } else {
-          entry[header] = value;
-        }
-      }
-    });
-    entries.push(entry);
-  }
-  return entries;
-}
 
 export default function KnowledgeBase() {
   const [search, setSearch] = useState('');
@@ -301,17 +251,25 @@ privacy,GDPR Compliance,Are you GDPR compliant?,"We are fully GDPR compliant.",G
     setUploading(true);
     try {
       const text = await csvFile.text();
-      const parsedEntries = parseCsv(text);
+      const parsedEntries = knowledgeEntries(text);
       const response = await knowledgeBaseApi.bulkCreate(parsedEntries);
       const result = response.data;
-      toast.success(
-        `Uploaded ${result.success} entries${result.failed > 0 ? `, ${result.failed} failed` : ''}`
-      );
+      if (result?.failed || result?.success !== parsedEntries.length) {
+        toast.error(
+          `Uploaded ${result?.success ?? 0} of ${parsedEntries.length} entries. Check the list before retrying.`
+        );
+        if (!result?.success) return;
+      } else {
+        toast.success(`Uploaded ${result.success} entries`);
+      }
       setCsvFile(null);
       onSuccess();
     } catch (err) {
-      console.error(err);
-      toast.error('Failed to upload entries. Please check the CSV format.');
+      toast.error(
+        err instanceof Error && err.name === 'Error'
+          ? err.message
+          : trustError(err, 'Failed to upload entries.')
+      );
     } finally {
       setUploading(false);
     }

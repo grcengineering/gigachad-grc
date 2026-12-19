@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, Inject, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Inject, Logger } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { CreateContractDto } from './dto/create-contract.dto';
@@ -11,6 +11,12 @@ import { Prisma, ContractStatus, VendorContract, Vendor } from '@prisma/client';
 type ContractWithVendor = VendorContract & {
   vendor: Pick<Vendor, 'id' | 'name'>;
 };
+
+function validateContractDates(start: Date | string, end: Date | string) {
+  if (new Date(end) < new Date(start)) {
+    throw new BadRequestException('Contract end must be on or after contract start.');
+  }
+}
 
 /**
  * SECURITY: Sanitize filename to prevent path traversal attacks
@@ -109,6 +115,7 @@ export class ContractsService {
       requiresGdpr,
       ...rest
     } = createContractDto;
+    validateContractDates(startDate, endDate);
     const data: Prisma.VendorContractUncheckedCreateInput = {
       ...rest,
       organizationId,
@@ -233,6 +240,11 @@ export class ContractsService {
       ...rest
     } = updateContractDto;
 
+    validateContractDates(
+      startDate ?? existingContract.startDate,
+      endDate ?? existingContract.endDate
+    );
+
     if (rest.vendorId) {
       const vendor = await this.prisma.vendor.findFirst({
         where: { id: rest.vendorId, organizationId, deletedAt: null },
@@ -264,8 +276,8 @@ export class ContractsService {
       data.endDate = new Date(endDate);
     }
 
-    if (renewalDate) {
-      data.renewalDate = new Date(renewalDate);
+    if (renewalDate !== undefined) {
+      data.renewalDate = renewalDate ? new Date(renewalDate) : null;
     }
 
     const contract = await this.prisma.vendorContract.update({

@@ -20,6 +20,7 @@ import {
 } from '@gigachad-grc/shared';
 import { RiskWorkflowTasksService } from './risk-workflow-tasks.service';
 import { createRiskWithNextId } from './risk-id';
+import { riskPeriod, riskTrend } from './risk-report';
 import { RiskLevel as PrismaRiskLevel } from '@prisma/client';
 import {
   CreateRiskDto,
@@ -34,6 +35,7 @@ import {
   UpdateMitigationStatusDto,
   UpdateTreatmentDto,
   RiskFilterDto,
+  RiskReportFilters,
   LinkControlDto,
   UpdateControlEffectivenessDto,
   CreateScenarioDto,
@@ -54,6 +56,17 @@ import {
   RiskTreatmentStatus,
   MitigationProgressStatus,
 } from './dto/risk.dto';
+
+const OPEN_STATUSES = [
+  RiskIntakeStatus.RISK_IDENTIFIED,
+  RiskIntakeStatus.ACTUAL_RISK,
+  RiskIntakeStatus.RISK_ANALYSIS_IN_PROGRESS,
+  RiskIntakeStatus.RISK_ANALYZED,
+];
+
+function monthStart(now: Date) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+}
 
 @Injectable()
 export class RiskService {
@@ -159,40 +172,7 @@ export class RiskService {
   ) {
     await this.requireWorkspaceAccess(filters.workspaceId, organizationId, userId);
 
-    const where: Record<string, unknown> = { organizationId, deletedAt: null };
-
-    if (filters.workspaceId) {
-      where.AND = [
-        ...((where.AND as Array<unknown>) || []),
-        {
-          OR: [{ workspaceId: filters.workspaceId }, { workspaceId: null }],
-        },
-      ];
-    }
-
-    if (filters.search) {
-      where.AND = [
-        ...((where.AND as Array<unknown>) || []),
-        {
-          OR: [
-            { title: { contains: filters.search, mode: 'insensitive' } },
-            { riskId: { contains: filters.search, mode: 'insensitive' } },
-          ],
-        },
-      ];
-    }
-
-    if (filters.category) {
-      where.category = filters.category;
-    }
-
-    if (filters.status) {
-      where.status = filters.status;
-    }
-
-    if (filters.riskLevel) {
-      where.inherentRisk = filters.riskLevel;
-    }
+    const where = this.riskWhere(organizationId, filters, false);
 
     const [risks, total] = await Promise.all([
       this.prisma.risk.findMany({
@@ -234,15 +214,7 @@ export class RiskService {
     };
   }
 
-  async findAll(
-    organizationId: string,
-    filters: RiskFilterDto,
-    page: number = 1,
-    limit: number = 50,
-    userId?: string
-  ) {
-    await this.requireWorkspaceAccess(filters.workspaceId, organizationId, userId);
-
+  private riskWhere(organizationId: string, filters: RiskFilterDto, includeDescription: boolean) {
     const where: Record<string, unknown> = { organizationId, deletedAt: null };
 
     // Workspace filter for multi-workspace mode
@@ -258,7 +230,9 @@ export class RiskService {
     if (filters.search) {
       where.OR = [
         { title: { contains: filters.search, mode: 'insensitive' } },
-        { description: { contains: filters.search, mode: 'insensitive' } },
+        ...(includeDescription
+          ? [{ description: { contains: filters.search, mode: 'insensitive' } }]
+          : []),
         { riskId: { contains: filters.search, mode: 'insensitive' } },
       ];
     }
@@ -298,12 +272,21 @@ export class RiskService {
     // Filter for "open" risks (matching the dashboard count)
     if (filters.isOpen === 'true') {
       where.status = {
-        in: [
-          RiskIntakeStatus.RISK_IDENTIFIED,
-          RiskIntakeStatus.ACTUAL_RISK,
-          RiskIntakeStatus.RISK_ANALYSIS_IN_PROGRESS,
-          RiskIntakeStatus.RISK_ANALYZED,
-        ],
+        in: OPEN_STATUSES.filter((status) => !filters.status || filters.status === status),
+      };
+    }
+
+    if (filters.periodStart || filters.periodEnd) where.createdAt = riskPeriod(filters);
+    if (filters.treatment) {
+      const now = new Date();
+      where.treatment = {
+        status:
+          filters.treatment === 'in_treatment'
+            ? RiskTreatmentStatus.RISK_MITIGATION_IN_PROGRESS
+            : RiskTreatmentStatus.RISK_MITIGATION_COMPLETE,
+        ...(filters.treatment === 'mitigated_this_month'
+          ? { mitigationActualDate: { gte: monthStart(now), lte: now } }
+          : {}),
       };
     }
 
@@ -315,6 +298,18 @@ export class RiskService {
         { nextReviewDue: { lte: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) } },
       ];
     }
+    return where;
+  }
+
+  async findAll(
+    organizationId: string,
+    filters: RiskFilterDto,
+    page: number = 1,
+    limit: number = 50,
+    userId?: string
+  ) {
+    await this.requireWorkspaceAccess(filters.workspaceId, organizationId, userId);
+    const where = this.riskWhere(organizationId, filters, true);
 
     const [risks, total] = await Promise.all([
       this.prisma.risk.findMany({
@@ -395,6 +390,7 @@ export class RiskService {
 
     return {
       ...this.toResponseDto(risk),
+      treatmentDueDate: risk.treatmentPlan ? await this.planDueDate(id) : undefined,
       assets: risk.assets.map((ra) => ({
         id: ra.asset.id,
         name: ra.asset.name,
@@ -531,9 +527,9 @@ export class RiskService {
       minDigits: 4,
       data: {
         organizationId,
-        title: dto.title,
-        description: dto.description,
-        category: 'security', // Default category - will be refined during assessment
+        title: dto.title.trim(),
+        description: dto.description.trim(),
+        category: dto.category ?? 'security',
         source: dto.source,
 
         initialSeverity: dto.initialSeverity as any,
@@ -630,8 +626,8 @@ export class RiskService {
     const risk = await this.prisma.risk.update({
       where: { id },
       data: {
-        title: dto.title,
-        description: dto.description,
+        title: dto.title?.trim(),
+        description: dto.description?.trim(),
         category: dto.category,
         source: dto.source,
 
@@ -800,6 +796,7 @@ export class RiskService {
       }
     }
 
+    await this.invalidateRiskCaches(organizationId);
     return this.toResponseDto(updated);
   }
 
@@ -870,6 +867,7 @@ export class RiskService {
       description: `Started risk assessment for "${risk.riskId}"`,
     });
 
+    await this.invalidateRiskCaches(organizationId);
     return this.toResponseDto(updated);
   }
 
@@ -1019,6 +1017,7 @@ export class RiskService {
       );
     }
 
+    await this.invalidateRiskCaches(organizationId);
     return this.toResponseDto(updated);
   }
 
@@ -1149,6 +1148,7 @@ export class RiskService {
       }
     }
 
+    await this.invalidateRiskCaches(organizationId);
     return this.toResponseDto(updated);
   }
 
@@ -1258,6 +1258,7 @@ export class RiskService {
       description: `Completed assessment revision for risk "${risk.riskId}"`,
     });
 
+    await this.invalidateRiskCaches(organizationId);
     return this.toResponseDto(updated);
   }
 
@@ -1358,6 +1359,7 @@ export class RiskService {
       description: `Submitted treatment decision "${dto.decision}" for risk "${risk.riskId}"`,
     });
 
+    await this.invalidateRiskCaches(organizationId);
     return this.toResponseDto(updated);
   }
 
@@ -1440,6 +1442,7 @@ export class RiskService {
       );
     }
 
+    await this.invalidateRiskCaches(organizationId);
     return this.toResponseDto(updated);
   }
 
@@ -1529,6 +1532,7 @@ export class RiskService {
         : `Executive denied treatment for risk "${risk.riskId}"`,
     });
 
+    await this.invalidateRiskCaches(organizationId);
     return this.toResponseDto(updated);
   }
 
@@ -1671,7 +1675,24 @@ export class RiskService {
       description: `Updated mitigation status to "${dto.status}" for risk "${risk.riskId}"`,
     });
 
+    await this.invalidateRiskCaches(organizationId);
     return this.toResponseDto(updated);
+  }
+
+  // A standalone plan can predate an assessment. Keep its date with the
+  // versioned plan, without creating or advancing a workflow treatment.
+  private async planDueDate(riskId: string): Promise<Date | undefined> {
+    const latest = await this.prisma.riskHistory.findFirst({
+      where: { riskId, action: 'treatment_updated' },
+      select: { changes: true },
+      orderBy: { changedAt: 'desc' },
+    });
+    const changes = latest?.changes;
+    if (changes && typeof changes === 'object' && !Array.isArray(changes)) {
+      const date = changes.treatmentDueDate;
+      if (typeof date === 'string') return new Date(date);
+    }
+    return undefined;
   }
 
   // Legacy treatment update (backwards compatibility)
@@ -1699,31 +1720,40 @@ export class RiskService {
       ) as PrismaRiskLevel;
     }
 
-    const updated = await this.prisma.risk.update({
-      where: { id },
-      data: {
-        treatmentPlan: dto.treatmentPlan as any,
-        treatmentNotes: dto.treatmentNotes,
-
-        residualRisk: residualRisk as any,
-      },
-      include: {
-        assessment: { select: { status: true } },
-        treatment: { select: { status: true } },
-        _count: { select: { assets: true, controls: true, scenarios: true } },
-      },
-    });
-
-    // Record history
-    await this.prisma.riskHistory.create({
-      data: {
-        riskId: id,
-        action: 'treatment_updated',
-        changes: { treatmentPlan: dto.treatmentPlan, residualRisk },
-        notes: dto.treatmentNotes,
-        changedBy: userId,
-      },
-    });
+    const dueDate =
+      dto.treatmentDueDate === undefined
+        ? await this.planDueDate(id)
+        : dto.treatmentDueDate
+          ? new Date(dto.treatmentDueDate)
+          : undefined;
+    const [updated] = await this.prisma.$transaction([
+      this.prisma.risk.update({
+        where: { id },
+        data: {
+          treatmentPlan: dto.treatmentPlan,
+          treatmentNotes: dto.treatmentNotes,
+          residualRisk,
+        },
+        include: {
+          assessment: { select: { status: true } },
+          treatment: { select: { status: true } },
+          _count: { select: { assets: true, controls: true, scenarios: true } },
+        },
+      }),
+      this.prisma.riskHistory.create({
+        data: {
+          riskId: id,
+          action: 'treatment_updated',
+          changes: {
+            treatmentPlan: dto.treatmentPlan,
+            treatmentDueDate: dueDate?.toISOString() ?? null,
+            residualRisk,
+          },
+          notes: dto.treatmentNotes,
+          changedBy: userId,
+        },
+      }),
+    ]);
 
     // Audit log
     await this.auditService.log({
@@ -1737,7 +1767,8 @@ export class RiskService {
       description: `Updated treatment plan for risk "${risk.riskId}" to ${dto.treatmentPlan}`,
     });
 
-    return this.toResponseDto(updated);
+    await this.invalidateRiskCaches(organizationId);
+    return { ...this.toResponseDto(updated), treatmentDueDate: dueDate };
   }
 
   // Mark risk as reviewed
@@ -1793,6 +1824,7 @@ export class RiskService {
       description: `Reviewed risk "${risk.riskId}: ${risk.title}"`,
     });
 
+    await this.invalidateRiskCaches(organizationId);
     return this.toResponseDto(updated);
   }
 
@@ -2071,8 +2103,8 @@ export class RiskService {
     const scenario = await this.prisma.riskScenario.create({
       data: {
         riskId: id,
-        title: dto.title,
-        description: dto.description,
+        title: dto.title.trim(),
+        description: dto.description.trim(),
         threatActor: dto.threatActor,
         attackVector: dto.attackVector,
 
@@ -2107,6 +2139,7 @@ export class RiskService {
       description: `Created scenario "${dto.title}" for risk "${risk.riskId}"`,
     });
 
+    await this.invalidateRiskCaches(organizationId);
     return scenario;
   }
 
@@ -2238,14 +2271,6 @@ export class RiskService {
     const thirtyDaysFromNow = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
     const now = new Date();
 
-    // Open status array for SQL query
-    const openStatuses = [
-      RiskIntakeStatus.RISK_IDENTIFIED,
-      RiskIntakeStatus.ACTUAL_RISK,
-      RiskIntakeStatus.RISK_ANALYSIS_IN_PROGRESS,
-      RiskIntakeStatus.RISK_ANALYZED,
-    ];
-
     // Completed treatment statuses to exclude from overdue
     const completedTreatmentStatuses = [
       RiskTreatmentStatus.RISK_MITIGATION_COMPLETE,
@@ -2290,7 +2315,7 @@ export class RiskService {
         totals AS (
           SELECT 
             COUNT(*)::int as total_risks,
-            COUNT(*) FILTER (WHERE status::text = ANY(${openStatuses}::text[]))::int as open_risks
+            COUNT(*) FILTER (WHERE status::text = ANY(${OPEN_STATUSES}::text[]))::int as open_risks
           FROM base_risks
         ),
         by_status AS (
@@ -2376,6 +2401,8 @@ export class RiskService {
           pending_treatment_decisions: number;
           pending_executive_approvals: number;
           mitigations_in_progress: number;
+          mitigated: number;
+          mitigated_this_month: number;
         }>
       >`
         SELECT
@@ -2394,7 +2421,13 @@ export class RiskService {
           (SELECT COUNT(*)::int FROM risk_treatments rt 
            JOIN risks r ON r.id = rt.risk_id 
            WHERE r.organization_id = ${organizationId} AND r.deleted_at IS NULL 
-           AND rt.status::text = ${RiskTreatmentStatus.RISK_MITIGATION_IN_PROGRESS}) as mitigations_in_progress
+           AND rt.status::text = ${RiskTreatmentStatus.RISK_MITIGATION_IN_PROGRESS}) as mitigations_in_progress,
+          COUNT(*)::int AS mitigated,
+          COUNT(*) FILTER (WHERE rt.mitigation_actual_date BETWEEN ${monthStart(now)} AND ${now})::int AS mitigated_this_month
+        FROM risk_treatments rt
+        JOIN risks r ON r.id = rt.risk_id
+        WHERE r.organization_id = ${organizationId} AND r.deleted_at IS NULL
+          AND rt.status::text = ${RiskTreatmentStatus.RISK_MITIGATION_COMPLETE}
       `,
     ]);
 
@@ -2413,6 +2446,8 @@ export class RiskService {
       pending_treatment_decisions: 0,
       pending_executive_approvals: 0,
       mitigations_in_progress: 0,
+      mitigated: 0,
+      mitigated_this_month: 0,
     };
 
     this.logger.debug(
@@ -2462,6 +2497,8 @@ export class RiskService {
       pendingTreatmentDecisions: tc.pending_treatment_decisions,
       pendingExecutiveApprovals: tc.pending_executive_approvals,
       mitigationsInProgress: tc.mitigations_in_progress,
+      mitigated: tc.mitigated,
+      mitigatedThisMonth: tc.mitigated_this_month,
     };
   }
 
@@ -2510,58 +2547,8 @@ export class RiskService {
     return { matrix };
   }
 
-  async getTrend(organizationId: string, days: number = 90) {
-    const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-
-    const history = await this.prisma.riskHistory.findMany({
-      where: {
-        risk: { organizationId, deletedAt: null },
-        changedAt: { gte: startDate },
-        action: {
-          in: ['risk_submitted', 'assessment_approved', 'mitigation_done', 'executive_approved'],
-        },
-      },
-      orderBy: { changedAt: 'asc' },
-      select: {
-        action: true,
-        changedAt: true,
-        changes: true,
-      },
-    });
-
-    const weeks: Record<
-      string,
-      { created: number; assessed: number; mitigated: number; accepted: number }
-    > = {};
-
-    for (const entry of history) {
-      const weekStart = this.getWeekStart(entry.changedAt);
-      const key = weekStart.toISOString().split('T')[0];
-
-      if (!weeks[key]) {
-        weeks[key] = { created: 0, assessed: 0, mitigated: 0, accepted: 0 };
-      }
-
-      switch (entry.action) {
-        case 'risk_submitted':
-          weeks[key].created++;
-          break;
-        case 'assessment_approved':
-          weeks[key].assessed++;
-          break;
-        case 'mitigation_done':
-          weeks[key].mitigated++;
-          break;
-        case 'executive_approved':
-          weeks[key].accepted++;
-          break;
-      }
-    }
-
-    return Object.entries(weeks).map(([week, data]) => ({
-      week,
-      ...data,
-    }));
+  async getTrend(organizationId: string, days = 90, filters: RiskReportFilters = {}) {
+    return riskTrend(this.prisma, organizationId, filters, days);
   }
 
   // ===========================
@@ -2597,9 +2584,9 @@ export class RiskService {
       lastReviewedAt: risk.lastReviewedAt || undefined,
       nextReviewDue: risk.nextReviewDue || undefined,
       tags: risk.tags,
-      assetCount: risk._count?.assets || 0,
-      controlCount: risk._count?.controls || 0,
-      scenarioCount: risk._count?.scenarios || 0,
+      assetCount: risk._count?.assets ?? risk.assets?.length ?? 0,
+      controlCount: risk._count?.controls ?? risk.controls?.length ?? 0,
+      scenarioCount: risk._count?.scenarios ?? risk.scenarios?.length ?? 0,
       createdAt: risk.createdAt,
       updatedAt: risk.updatedAt,
       hasAssessment: !!risk.assessment,
@@ -2623,12 +2610,5 @@ export class RiskService {
       default:
         return new Date(now.setMonth(now.getMonth() + 3));
     }
-  }
-
-  private getWeekStart(date: Date): Date {
-    const d = new Date(date);
-    const day = d.getDay();
-    const diff = d.getDate() - day;
-    return new Date(d.setDate(diff));
   }
 }

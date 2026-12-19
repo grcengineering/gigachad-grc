@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -15,6 +15,9 @@ import {
   Link2,
 } from 'lucide-react';
 import api from '@/lib/api';
+import { formatDateOnly } from '@/lib/date';
+import BCDRDeleteButton from './BCDRDeleteButton';
+import { refreshBCDR } from './bcdr';
 import {
   Badge,
   Button,
@@ -113,6 +116,8 @@ interface BCDRPlanDetailData {
   createdAt?: string;
   updated_at?: string;
   updatedAt?: string;
+  processes?: BCDRPlanProcess[];
+  controls?: BCDRPlanControl[];
   in_scope_processes?: BCDRPlanProcess[];
   inScopeProcesses?: BCDRPlanProcess[];
   linked_controls?: BCDRPlanControl[];
@@ -178,11 +183,11 @@ function pickFirst<T>(...values: (T | undefined | null)[]): T | undefined {
 }
 
 function getProcesses(plan: BCDRPlanDetailData): BCDRPlanProcess[] {
-  return plan.inScopeProcesses ?? plan.in_scope_processes ?? [];
+  return plan.processes ?? plan.inScopeProcesses ?? plan.in_scope_processes ?? [];
 }
 
 function getControls(plan: BCDRPlanDetailData): BCDRPlanControl[] {
-  return plan.linkedControls ?? plan.linked_controls ?? [];
+  return plan.controls ?? plan.linkedControls ?? plan.linked_controls ?? [];
 }
 
 function getTests(plan: BCDRPlanDetailData): BCDRPlanTest[] {
@@ -262,7 +267,7 @@ export default function BCDRPlanDetail() {
     enabled: !!id,
   });
 
-  useEffect(() => {
+  const openEditor = () => {
     if (!plan) return;
     setEditForm({
       title: plan.title || '',
@@ -275,7 +280,8 @@ export default function BCDRPlanDetail() {
       activationCriteria: plan.activationCriteria || plan.activation_criteria || '',
       deactivationCriteria: plan.deactivationCriteria || plan.deactivation_criteria || '',
     });
-  }, [plan]);
+    setShowEditModal(true);
+  };
 
   const updateMutation = useMutation({
     mutationFn: async (data: EditForm) => {
@@ -292,9 +298,8 @@ export default function BCDRPlanDetail() {
       });
       return res.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bcdr', 'plan', id] });
-      queryClient.invalidateQueries({ queryKey: ['bcdr', 'plans'] });
+    onSuccess: async () => {
+      await refreshBCDR(queryClient);
       setShowEditModal(false);
       toast.success('Plan updated');
     },
@@ -569,7 +574,10 @@ export default function BCDRPlanDetail() {
     <Card>
       <CardHeader>
         <CardTitle>Test Results</CardTitle>
-        <Link to="/bcdr/tests/new" className="text-small text-brand-700 hover:text-brand-800">
+        <Link
+          to={`/bcdr/tests/new?planId=${encodeURIComponent(plan.id)}`}
+          className="text-small text-brand-700 hover:text-brand-800"
+        >
           Schedule test →
         </Link>
       </CardHeader>
@@ -608,7 +616,7 @@ export default function BCDRPlanDetail() {
                     <div className="min-w-0">
                       <p className="text-surface-900 font-medium truncate">{test.name}</p>
                       <p className="text-xs text-surface-500 tabular-nums">
-                        {formatDate(getScheduledDate(test))}
+                        {formatDateOnly(getScheduledDate(test))}
                       </p>
                     </div>
                   </div>
@@ -694,14 +702,19 @@ export default function BCDRPlanDetail() {
           </>
         }
         actions={
-          <Button
-            size="sm"
-            variant="outline"
-            leftIcon={<Pencil className="h-4 w-4" />}
-            onClick={() => setShowEditModal(true)}
-          >
-            Edit
-          </Button>
+          <>
+            {plan.status === 'draft' && (
+              <BCDRDeleteButton kind="plans" id={plan.id} name={plan.title} />
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              leftIcon={<Pencil className="h-4 w-4" />}
+              onClick={openEditor}
+            >
+              Edit
+            </Button>
+          </>
         }
       />
 
@@ -717,7 +730,7 @@ export default function BCDRPlanDetail() {
               <p className="text-xs text-surface-500 uppercase tracking-wider font-medium">
                 Effective Date
               </p>
-              <p className="text-surface-900 mt-1 tabular-nums">{formatDate(effectiveDate)}</p>
+              <p className="text-surface-900 mt-1 tabular-nums">{formatDateOnly(effectiveDate)}</p>
             </div>
             <div>
               <p className="text-xs text-surface-500 uppercase tracking-wider font-medium">
@@ -731,7 +744,7 @@ export default function BCDRPlanDetail() {
               <p className="text-xs text-surface-500 uppercase tracking-wider font-medium">
                 Next Review
               </p>
-              <p className="text-surface-900 mt-1 tabular-nums">{formatDate(nextReviewDue)}</p>
+              <p className="text-surface-900 mt-1 tabular-nums">{formatDateOnly(nextReviewDue)}</p>
               {lastReviewed && (
                 <p className="text-xs text-surface-500">Last: {formatDate(lastReviewed)}</p>
               )}
@@ -741,6 +754,7 @@ export default function BCDRPlanDetail() {
       </Card>
 
       <Tabs
+        className="flex-wrap"
         tabs={[
           { label: 'Overview', content: overviewContent },
           { label: 'Procedures', content: proceduresContent },
@@ -764,7 +778,7 @@ export default function BCDRPlanDetail() {
             <Button
               loading={updateMutation.isPending}
               onClick={() => updateMutation.mutate(editForm)}
-              disabled={!editForm.title}
+              disabled={!editForm.title.trim()}
             >
               Save changes
             </Button>

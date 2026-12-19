@@ -1,4 +1,13 @@
-import { IsString, IsOptional, IsBoolean, IsArray, IsDateString, IsEnum } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsBoolean,
+  IsArray,
+  IsDateString,
+  IsIn,
+  Matches,
+} from 'class-validator';
+import { AUDIT_TYPES } from '../audit-fields';
 
 export class CreateAuditDto {
   // organizationId is injected by controller from user context, so it's optional in request
@@ -10,10 +19,11 @@ export class CreateAuditDto {
   @IsOptional()
   auditId?: string;
 
-  @IsEnum(['internal', 'external', 'surveillance', 'certification'])
+  @IsIn(AUDIT_TYPES)
   auditType: string;
 
   @IsString()
+  @Matches(/\S/)
   name: string;
 
   @IsString()
@@ -28,11 +38,11 @@ export class CreateAuditDto {
   @IsOptional()
   scope?: string;
 
-  @IsDateString()
+  @IsDateString({ strict: true })
   @IsOptional()
   plannedStartDate?: string;
 
-  @IsDateString()
+  @IsDateString({ strict: true })
   @IsOptional()
   plannedEndDate?: string;
 

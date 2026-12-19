@@ -14,9 +14,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { employeeComplianceApi } from '@/lib/api';
+import { formatDateOnly } from '@/lib/date';
 import {
   Badge,
-  Button,
   Card,
   CardBody,
   CardHeader,
@@ -232,13 +232,6 @@ export default function EmployeeDetail() {
               icon={<UserIcon className="h-8 w-8" />}
               title="Employee not found"
               description="The employee you're looking for doesn't exist or you don't have access."
-              action={
-                <Link to="/people">
-                  <Button variant="outline" size="sm">
-                    Back to People
-                  </Button>
-                </Link>
-              }
             />
           </CardBody>
         </Card>
@@ -295,7 +288,9 @@ export default function EmployeeDetail() {
       header: 'Due',
       mobileLabel: 'Due',
       cell: ({ row }) => (
-        <span className="text-surface-700 tabular-nums">{formatDate(row.original.dueDate)}</span>
+        <span className="text-surface-700 tabular-nums">
+          {formatDateOnly(row.original.dueDate)}
+        </span>
       ),
     },
     {
@@ -399,7 +394,7 @@ export default function EmployeeDetail() {
           <CardTitle>Employment</CardTitle>
         </CardHeader>
         <CardBody density="comfy">
-          <FactRow label="Hire date" value={formatDate(employee.hireDate)} />
+          <FactRow label="Hire date" value={formatDateOnly(employee.hireDate)} />
           <FactRow label="Manager" value={employee.managerName ?? employee.managerEmail ?? '—'} />
           <FactRow
             label="Employment type"
@@ -769,7 +764,7 @@ export default function EmployeeDetail() {
             <MetaItem
               icon={<Calendar className="h-4 w-4" />}
               label="Hire date"
-              value={formatDate(employee.hireDate)}
+              value={formatDateOnly(employee.hireDate)}
             />
             <MetaItem
               icon={<MapPin className="h-4 w-4" />}

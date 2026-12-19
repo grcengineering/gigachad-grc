@@ -1,9 +1,9 @@
-import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Users, CheckCircle2, ClockAlert, ShieldCheck, Search, Mail } from 'lucide-react';
 import { employeeComplianceApi } from '@/lib/api';
 import { useDebounce } from '@/hooks/useDebounce';
+import { usePageSearch } from '@/hooks/usePageSearch';
 import {
   Badge,
   Button,
@@ -98,19 +98,11 @@ export default function Employees() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [searchInput, setSearchInput] = useState(searchParams.get('search') || '');
+  const [searchInput, setSearchInput] = usePageSearch();
   const debouncedSearch = useDebounce(searchInput, 300);
 
   const department = searchParams.get('department') || '';
   const status = searchParams.get('status') || '';
-
-  useEffect(() => {
-    const params = new URLSearchParams(searchParams);
-    if (debouncedSearch) params.set('search', debouncedSearch);
-    else params.delete('search');
-    setSearchParams(params, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedSearch]);
 
   const setParam = (key: string, value: string) => {
     const params = new URLSearchParams(searchParams);
@@ -120,8 +112,9 @@ export default function Employees() {
   };
 
   const clearAll = () => {
-    setSearchInput('');
-    setSearchParams(new URLSearchParams());
+    const params = new URLSearchParams(searchParams);
+    for (const key of ['search', 'department', 'status']) params.delete(key);
+    setSearchParams(params);
   };
 
   const { data, isLoading, isError, refetch } = useQuery<EmployeesResponse>({
@@ -170,13 +163,11 @@ export default function Employees() {
   })();
 
   const activeFilters: ActiveFilter[] = [];
-  if (debouncedSearch) {
+  if (searchInput) {
     activeFilters.push({
       key: 'search',
-      label: `Search: ${debouncedSearch}`,
-      onClear: () => {
-        setSearchInput('');
-      },
+      label: `Search: ${searchInput}`,
+      onClear: () => setParam('search', ''),
     });
   }
   if (department) {
@@ -319,6 +310,7 @@ export default function Employees() {
         <Input
           inputSize="sm"
           className="w-64"
+          aria-label="Search employees by name or email"
           placeholder="Search name or email…"
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
@@ -360,7 +352,7 @@ export default function Employees() {
         <DataTable
           data={employees}
           columns={columns}
-          loading={isLoading}
+          loading={isLoading || debouncedSearch !== searchInput}
           getRowId={(r) => r.id}
           onRowClick={(r) => navigate(`/people/${r.id}`)}
           emptyState={

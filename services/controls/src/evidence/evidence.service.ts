@@ -4,6 +4,7 @@ import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType, NotificationSeverity } from '../notifications/dto/notification.dto';
 import {
+  LocalStorageProvider,
   STORAGE_PROVIDER,
   StorageProvider,
   generateId,
@@ -279,13 +280,22 @@ export class EvidenceService {
 
   async getDownloadUrl(id: string, organizationId: string) {
     const evidence = await this.findOne(id, organizationId);
-    const url = await this.storage.getSignedUrl(evidence.storagePath, 3600);
+    const url = await this.fileUrl(evidence);
     return { url, filename: evidence.filename };
+  }
+
+  private async fileUrl(evidence: { id: string; storagePath: string }) {
+    // Local files have no signed URL. Resolve them through the guarded stream,
+    // never a static path on the frontend.
+    if (this.storage instanceof LocalStorageProvider) {
+      return `/api/evidence/${encodeURIComponent(evidence.id)}/preview`;
+    }
+    return this.storage.getSignedUrl(evidence.storagePath, 3600);
   }
 
   async getPreviewUrl(id: string, organizationId: string) {
     const evidence = await this.findOne(id, organizationId);
-    const url = await this.storage.getSignedUrl(evidence.storagePath, 3600);
+    const url = await this.fileUrl(evidence);
     return {
       url,
       filename: evidence.filename,
@@ -295,6 +305,9 @@ export class EvidenceService {
 
   async getFileStream(id: string, organizationId: string) {
     const evidence = await this.findOne(id, organizationId);
+    if (!(await this.storage.exists(evidence.storagePath))) {
+      throw new NotFoundException('Evidence file not found');
+    }
     const stream = await this.storage.download(evidence.storagePath);
     return {
       stream,

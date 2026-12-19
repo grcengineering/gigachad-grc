@@ -48,7 +48,7 @@ function RequirementList({ requirements }: { requirements: FrameworkRequirement[
     <ul className="space-y-2">
       {requirements.map((requirement) => (
         <li key={requirement.reference} className="rounded-md border border-surface-200 p-3">
-          <div className="flex items-start gap-2">
+          <div className="flex flex-wrap items-start gap-2 [overflow-wrap:anywhere]">
             <code className="text-xs text-brand-700 dark:text-brand-500">
               {requirement.reference}
             </code>
@@ -86,7 +86,11 @@ export default function FrameworkLibrary() {
     },
   });
 
-  const { data: preview, isLoading: isPreviewLoading } = useQuery<FrameworkDetail>({
+  const {
+    data: preview,
+    isLoading: isPreviewLoading,
+    isError: previewError,
+  } = useQuery<FrameworkDetail>({
     queryKey: ['framework-catalog-detail', previewId],
     queryFn: () =>
       api
@@ -231,10 +235,14 @@ export default function FrameworkLibrary() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map((fw) => (
-            <Card key={fw.id} className="h-full flex flex-col">
+            <Card key={fw.id} className="h-full min-w-0 flex flex-col [overflow-wrap:anywhere]">
               <CardBody density="comfy" className="flex-1 flex flex-col">
-                <div className="flex items-start justify-between gap-3 mb-3">
-                  <CategoryChip value={fw.source || fw.category} case="upper" />
+                <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+                  <CategoryChip
+                    value={fw.source || fw.category}
+                    case="upper"
+                    className="max-w-full whitespace-normal"
+                  />
                   {fw.isActivated ? (
                     <Badge variant="success" dot>
                       Enabled
@@ -248,12 +256,12 @@ export default function FrameworkLibrary() {
                   </p>
                 )}
                 <p className="mt-2 text-xs text-surface-500">Version {fw.version}</p>
-                <div className="mt-4 flex items-center justify-between gap-3 pt-3 border-t border-surface-200">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-surface-200">
                   <div>
                     <p className="text-xs text-surface-500">Requirements</p>
                     <p className="text-small font-medium text-surface-800">{fw.requirementCount}</p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       variant="secondary"
                       size="sm"
@@ -298,11 +306,15 @@ export default function FrameworkLibrary() {
         onClose={() => setPreviewId(null)}
         title={preview?.name || 'Framework preview'}
         description={
-          preview ? `${preview.source} · Version ${preview.version}` : 'Loading framework details…'
+          preview
+            ? `${preview.source} · Version ${preview.version}`
+            : previewError
+              ? undefined
+              : 'Loading framework details…'
         }
         size="xl"
         footer={
-          preview && !preview.isActivated ? (
+          preview && data?.some((fw) => fw.id === previewId && !fw.isActivated) ? (
             <Button
               onClick={() => enableMutation.mutate(preview.id)}
               loading={enableMutation.isPending && enableMutation.variables === preview.id}
@@ -313,7 +325,9 @@ export default function FrameworkLibrary() {
           ) : undefined
         }
       >
-        {isPreviewLoading || !preview ? (
+        {previewError ? (
+          <p role="alert">Could not load this framework preview.</p>
+        ) : isPreviewLoading || !preview ? (
           <Skeleton className="h-64" />
         ) : (
           <div className="space-y-4">

@@ -52,29 +52,37 @@ export default function Controls() {
   const selectedCategory = searchParams.get('category') || '';
   const selectedStatus = searchParams.get('status') || '';
   const selectedFramework = searchParams.get('framework') || '';
+  const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
 
   const updateFilter = (key: string, value: string) => {
     const newParams = new URLSearchParams(searchParams);
     if (value) newParams.set(key, value);
     else newParams.delete(key);
+    if (key !== 'page') newParams.delete('page');
     setSearchParams(newParams, { replace: true });
   };
 
   const clearAllFilters = () => {
     const newParams = new URLSearchParams(searchParams);
-    ['search', 'category', 'status', 'framework'].forEach((k) => newParams.delete(k));
+    ['search', 'category', 'status', 'framework', 'page'].forEach((k) => newParams.delete(k));
     setSearchParams(newParams, { replace: true });
   };
 
-  const { data: controlsData, isLoading } = useQuery({
-    queryKey: ['controls', search, selectedCategory, selectedStatus, selectedFramework],
+  const {
+    data: controlsData,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
+    queryKey: ['controls', search, selectedCategory, selectedStatus, selectedFramework, page],
     queryFn: () =>
       controlsApi
         .list({
           search: search || undefined,
-          category: selectedCategory ? [selectedCategory] : undefined,
-          status: selectedStatus ? [selectedStatus] : undefined,
+          category: selectedCategory || undefined,
+          status: selectedStatus || undefined,
           frameworkId: selectedFramework || undefined,
+          page,
           limit: 50,
         })
         .then((res) => res.data),
@@ -299,46 +307,76 @@ export default function Controls() {
         />
       </FilterBar>
 
-      <DataTable
-        data={controls}
-        columns={columns}
-        loading={isLoading}
-        getRowId={(row) => row.id}
-        onRowClick={(row) => setDrawerControl(row)}
-        emptyState={
-          <EmptyState
-            icon={<Inbox className="h-8 w-8" />}
-            title="No controls found"
-            description={
-              activeFilters.length > 0
-                ? 'Try adjusting your filters or clear them to see all controls.'
-                : 'Add your first control to start tracking implementation.'
-            }
-            action={
-              activeFilters.length > 0 ? (
-                <Button variant="outline" size="sm" onClick={clearAllFilters}>
-                  Clear filters
-                </Button>
-              ) : (
-                <Link to="/controls/new">
-                  <Button size="sm" leftIcon={<Plus className="h-4 w-4" />}>
-                    Add Control
+      {isError ? (
+        <EmptyState
+          title="Could not load controls"
+          description="Check your filters or try again."
+          action={
+            <Button variant="outline" onClick={() => refetch()}>
+              Retry
+            </Button>
+          }
+        />
+      ) : (
+        <DataTable
+          data={controls}
+          columns={columns}
+          loading={isLoading}
+          getRowId={(row) => row.id}
+          onRowClick={(row) => setDrawerControl(row)}
+          emptyState={
+            <EmptyState
+              icon={<Inbox className="h-8 w-8" />}
+              title="No controls found"
+              description={
+                activeFilters.length > 0
+                  ? 'Try adjusting your filters or clear them to see all controls.'
+                  : 'Add your first control to start tracking implementation.'
+              }
+              action={
+                activeFilters.length > 0 ? (
+                  <Button variant="outline" size="sm" onClick={clearAllFilters}>
+                    Clear filters
                   </Button>
-                </Link>
-              )
-            }
-          />
-        }
-      />
+                ) : (
+                  <Link to="/controls/new" state={{ from: currentUrl }}>
+                    <Button size="sm" leftIcon={<Plus className="h-4 w-4" />}>
+                      Add Control
+                    </Button>
+                  </Link>
+                )
+              }
+            />
+          }
+        />
+      )}
 
       {controlsData?.meta && (
-        <div className="flex items-center justify-between text-xs text-surface-500">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-surface-500">
           <span>
             Showing {controls.length} of {controlsData.meta.total} controls
           </span>
-          <span>
-            Page {controlsData.meta.page} of {controlsData.meta.totalPages}
-          </span>
+          {controlsData.meta.totalPages > 1 && (
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={page <= 1}
+                onClick={() => updateFilter('page', page === 2 ? '' : String(page - 1))}
+              >
+                Previous
+              </Button>
+              Page {controlsData.meta.page} of {controlsData.meta.totalPages}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={page >= controlsData.meta.totalPages}
+                onClick={() => updateFilter('page', String(page + 1))}
+              >
+                Next
+              </Button>
+            </div>
+          )}
         </div>
       )}
 

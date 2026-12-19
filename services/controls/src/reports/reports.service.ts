@@ -11,6 +11,7 @@ import {
   ControlStatusData,
 } from '@gigachad-grc/shared';
 import { ControlImplementationStatus, Prisma } from '@prisma/client';
+import { riskPeriod, riskTrend } from '../risk/risk-report';
 
 export interface GenerateReportDto {
   reportType:
@@ -151,7 +152,7 @@ export class ReportsService {
         break;
 
       case 'risk_trends':
-        data = await this.getRiskTrendData(organizationId, dto.periodStart, dto.periodEnd);
+        data = { trends: await riskTrend(this.prisma, organizationId, dto) };
         filename = `risk-trends-${this.formatDateForFilename(new Date())}.pdf`;
         break;
 
@@ -295,12 +296,7 @@ export class ReportsService {
       ...(riskFilters?.riskLevel ? { inherentRisk: riskFilters.riskLevel as never } : {}),
     };
     if (riskFilters?.periodStart || riskFilters?.periodEnd) {
-      riskWhere.createdAt = {
-        ...(riskFilters.periodStart ? { gte: new Date(riskFilters.periodStart) } : {}),
-        ...(riskFilters.periodEnd
-          ? { lte: new Date(`${riskFilters.periodEnd}T23:59:59.999`) }
-          : {}),
-      };
+      riskWhere.createdAt = riskPeriod(riskFilters);
     }
 
     const riskStats = await this.prisma.risk.groupBy({
@@ -316,9 +312,7 @@ export class ReportsService {
     const openRisks = await this.prisma.risk.count({
       where: {
         ...riskWhere,
-        status: {
-          in: ['risk_identified', 'actual_risk', 'risk_analysis_in_progress', 'risk_analyzed'],
-        },
+        AND: [{ status: { not: 'not_a_risk' } }],
       },
     });
 
@@ -505,10 +499,7 @@ export class ReportsService {
       ...(treatmentOnly ? { treatmentPlan: { not: null } } : {}),
     };
     if (dto.periodStart || dto.periodEnd) {
-      where.createdAt = {
-        ...(dto.periodStart ? { gte: new Date(dto.periodStart) } : {}),
-        ...(dto.periodEnd ? { lte: new Date(`${dto.periodEnd}T23:59:59.999`) } : {}),
-      };
+      where.createdAt = riskPeriod(dto);
     }
 
     const risks = await this.prisma.risk.findMany({
@@ -537,53 +528,6 @@ export class ReportsService {
         treatmentPlan: risk.treatmentPlan || undefined,
         lastReviewed: risk.lastReviewedAt || undefined,
       })),
-    };
-  }
-
-  private async getRiskTrendData(
-    organizationId: string,
-    periodStart?: string,
-    periodEnd?: string
-  ): Promise<RiskTrendData> {
-    const changedAt: Prisma.DateTimeFilter = {
-      gte: periodStart ? new Date(periodStart) : new Date(Date.now() - 90 * 24 * 60 * 60 * 1000),
-      ...(periodEnd ? { lte: new Date(`${periodEnd}T23:59:59.999`) } : {}),
-    };
-    const history = await this.prisma.riskHistory.findMany({
-      where: {
-        risk: { organizationId, deletedAt: null },
-        changedAt,
-        action: {
-          in: ['risk_submitted', 'assessment_approved', 'mitigation_done', 'executive_approved'],
-        },
-      },
-      orderBy: { changedAt: 'asc' },
-      select: { action: true, changedAt: true },
-    });
-
-    const weekly = new Map<
-      string,
-      { created: number; assessed: number; mitigated: number; accepted: number }
-    >();
-    for (const entry of history) {
-      const date = new Date(entry.changedAt);
-      date.setUTCDate(date.getUTCDate() - date.getUTCDay());
-      const week = date.toISOString().slice(0, 10);
-      const values = weekly.get(week) ?? {
-        created: 0,
-        assessed: 0,
-        mitigated: 0,
-        accepted: 0,
-      };
-      if (entry.action === 'risk_submitted') values.created += 1;
-      if (entry.action === 'assessment_approved') values.assessed += 1;
-      if (entry.action === 'mitigation_done') values.mitigated += 1;
-      if (entry.action === 'executive_approved') values.accepted += 1;
-      weekly.set(week, values);
-    }
-
-    return {
-      trends: Array.from(weekly, ([week, values]) => ({ week, ...values })),
     };
   }
 

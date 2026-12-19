@@ -1,4 +1,4 @@
-import { TextareaHTMLAttributes, forwardRef, ReactNode } from 'react';
+import { TextareaHTMLAttributes, forwardRef, ReactNode, useId } from 'react';
 import { cn } from '@/lib/cn';
 
 export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
@@ -7,10 +7,13 @@ export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
 }
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
-  ({ className, invalid, label, ...props }, ref) => {
+  ({ className, invalid, label, id, ...props }, ref) => {
+    const generatedId = useId();
+    const controlId = id ?? (label ? generatedId : undefined);
     const control = (
       <textarea
         ref={ref}
+        id={controlId}
         className={cn(
           'w-full rounded-md border bg-white px-3 py-2 text-body text-surface-900 placeholder:text-surface-600 transition-colors dark:bg-surface-900 dark:text-surface-100 dark:placeholder:text-surface-500',
           'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1 focus-visible:ring-offset-surface-50 dark:focus-visible:ring-offset-surface-950',
@@ -25,13 +28,17 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
       />
     );
     return label ? (
-      <label className="block space-y-1.5 text-sm font-medium text-surface-700">
-        <span>
+      <div className="space-y-1.5 text-sm font-medium text-surface-700">
+        <label htmlFor={controlId} className="block">
           {label}
-          {props.required && <span className="ml-1 text-red-600">*</span>}
-        </span>
+          {props.required && (
+            <span aria-hidden="true" className="ml-1 text-red-600">
+              *
+            </span>
+          )}
+        </label>
         {control}
-      </label>
+      </div>
     ) : (
       control
     );

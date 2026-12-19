@@ -1,4 +1,12 @@
-import { IsString, IsOptional, IsArray, IsBoolean, ValidateNested } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  Matches,
+  ValidateNested,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 
@@ -77,6 +85,7 @@ export class TestProcedureTemplateDto {
 export class CreateAuditTemplateDto {
   @ApiProperty()
   @IsString()
+  @Matches(/\S/)
   name: string;
 
   @ApiPropertyOptional()
@@ -119,6 +128,7 @@ export class UpdateAuditTemplateDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @Matches(/\S/)
   name?: string;
 
   @ApiPropertyOptional()
@@ -134,7 +144,7 @@ export class UpdateAuditTemplateDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
-  framework?: string;
+  framework?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -170,6 +180,7 @@ export class CreateAuditFromTemplateDto {
 
   @ApiProperty()
   @IsString()
+  @Matches(/\S/)
   name: string;
 
   @ApiPropertyOptional()
@@ -179,12 +190,12 @@ export class CreateAuditFromTemplateDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @IsDateString({ strict: true })
   plannedStartDate?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @IsDateString({ strict: true })
   plannedEndDate?: string;
 
   @ApiPropertyOptional()
@@ -212,4 +223,3 @@ export class UpdateChecklistProgressDto {
   @IsString()
   notes?: string;
 }
-

@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Home } from 'lucide-react';
 
 const ROUTE_LABELS: Record<string, string> = {
   dashboard: 'Dashboard',
@@ -28,6 +28,9 @@ const ROUTE_LABELS: Record<string, string> = {
   settings: 'Settings',
   users: 'Users',
   permissions: 'Permissions',
+  help: 'Help Center',
+  people: 'People',
+  dashboards: 'Custom Dashboards',
   tools: 'Tools',
   awareness: 'Awareness & Training',
   notifications: 'Notifications',
@@ -57,17 +60,29 @@ export function Breadcrumbs() {
       aria-label="Breadcrumb"
       className="flex items-center gap-1 text-xs text-surface-500 min-w-0"
     >
-      <Link to="/dashboard" className="hover:text-surface-700 transition-colors">
-        Home
+      <Link to="/dashboard" className="shrink-0 hover:text-surface-700 transition-colors">
+        <Home aria-hidden="true" className="h-4 w-4 sm:hidden" />
+        <span className="sr-only sm:not-sr-only">Home</span>
       </Link>
       {segments.map((seg, i) => {
         const isLast = i === segments.length - 1;
         const path = '/' + segments.slice(0, i + 1).join('/');
+        // These segments group pages; they do not have index routes.
+        const groupOnly =
+          ['/tools', '/reports', '/my'].includes(path) || (i === 1 && segments[0] === 'help');
         return (
-          <span key={path} className="flex items-center gap-1 min-w-0">
+          <span
+            key={path}
+            className={`${groupOnly && !isLast ? 'hidden sm:flex' : 'flex'} items-center gap-1 min-w-0`}
+          >
             <ChevronRight className="h-3 w-3 text-surface-500 shrink-0" />
-            {isLast ? (
-              <span className="text-surface-700 truncate">{labelFor(seg)}</span>
+            {isLast || groupOnly ? (
+              <span
+                aria-current={isLast ? 'page' : undefined}
+                className="text-surface-700 truncate"
+              >
+                {labelFor(seg)}
+              </span>
             ) : (
               <Link to={path} className="hover:text-surface-700 transition-colors truncate">
                 {labelFor(seg)}

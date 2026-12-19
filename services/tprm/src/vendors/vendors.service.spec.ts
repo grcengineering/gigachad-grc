@@ -4,7 +4,9 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { TprmConfigService } from '../config/tprm-config.service';
 import { CacheService } from '@gigachad-grc/shared';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException, ValidationPipe } from '@nestjs/common';
+import { CreateVendorDto } from './dto/create-vendor.dto';
+import { UpdateVendorDto } from './dto/update-vendor.dto';
 
 describe('VendorsService', () => {
   let service: VendorsService;
@@ -171,6 +173,95 @@ describe('VendorsService', () => {
       await service.findAll({ organizationId: 'org-123', search: 'Test' });
 
       expect(mockPrismaService.vendor.findMany).toHaveBeenCalled();
+    });
+  });
+
+  describe('vendor onboarding and edits', () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    });
+    const input = {
+      name: 'Synthetic TPRM',
+      category: 'cloud_provider',
+      tier: 'tier_2',
+      inherentRiskScore: 'high',
+      dataAccess: 'customer',
+      primaryContact: 'Test contact',
+      contractStart: '2028-02-29',
+      contractEnd: '2028-03-01',
+    };
+
+    it('accepts the onboarding form and stores its dates atomically with the vendor', async () => {
+      const dto = await pipe.transform(input, { type: 'body', metatype: CreateVendorDto });
+      mockPrismaService.vendor.findMany.mockResolvedValue([]);
+      mockPrismaService.vendor.create.mockImplementation(async ({ data }) => ({
+        ...data,
+        id: 'vendor',
+      }));
+      await service.create(dto, 'actor', 'org');
+      expect(mockPrismaService.vendor.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          name: input.name,
+          category: input.category,
+          tier: input.tier,
+          inherentRiskScore: 'high',
+          hasDataAccess: true,
+          dataClassification: 'customer',
+          primaryContact: input.primaryContact,
+          contracts: {
+            create: expect.objectContaining({
+              status: 'draft',
+              createdBy: 'actor',
+              organizationId: 'org',
+              startDate: new Date(input.contractStart),
+              endDate: new Date(input.contractEnd),
+            }),
+          },
+        }),
+      });
+    });
+
+    it.each([
+      { contractStart: '2027-01-01' },
+      { contractEnd: '2027-01-02' },
+      { contractStart: '2027-01-02', contractEnd: '2027-01-01' },
+    ])('rejects partial or reversed dates before creating anything: %j', async (dates) => {
+      await expect(service.create({ name: input.name, ...dates }, 'actor', 'org')).rejects.toThrow(
+        BadRequestException
+      );
+      expect(mockPrismaService.vendor.create).not.toHaveBeenCalled();
+    });
+
+    it('validates calendar dates and does not allow onboarding dates on a vendor edit', async () => {
+      await expect(
+        pipe.transform(
+          { ...input, contractStart: '2027-02-29' },
+          { type: 'body', metatype: CreateVendorDto }
+        )
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        pipe.transform(input, { type: 'body', metatype: UpdateVendorDto })
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('patches contact and name without replacing risk or contract information', async () => {
+      const dto = await pipe.transform(
+        { name: 'Renamed vendor', primaryContact: 'New contact', website: null },
+        { type: 'body', metatype: UpdateVendorDto }
+      );
+      mockPrismaService.vendor.findFirst.mockResolvedValue({ id: 'vendor', organizationId: 'org' });
+      mockPrismaService.vendor.update.mockResolvedValue({
+        id: 'vendor',
+        organizationId: 'org',
+        ...dto,
+      });
+      await service.update('vendor', dto, 'actor', 'org');
+      expect(mockPrismaService.vendor.update).toHaveBeenCalledWith({
+        where: { id: 'vendor' },
+        data: { name: 'Renamed vendor', primaryContact: 'New contact', website: null },
+      });
     });
   });
 

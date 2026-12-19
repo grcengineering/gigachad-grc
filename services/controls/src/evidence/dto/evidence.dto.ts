@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, TransformFnParams } from 'class-transformer';
 import {
   IsString,
   IsNotEmpty,
@@ -9,6 +10,12 @@ import {
   IsDateString,
   MaxLength,
 } from 'class-validator';
+
+// A single query parameter or multipart field arrives as a scalar; repeated
+// fields arrive as an array. Keep the same per-element validation for both.
+function repeatedField({ value }: TransformFnParams) {
+  return typeof value === 'string' ? [value] : value;
+}
 
 export enum EvidenceType {
   SCREENSHOT = 'screenshot',
@@ -65,6 +72,7 @@ export class UploadEvidenceDto {
   category?: string;
 
   @ApiPropertyOptional({ type: [String] })
+  @Transform(repeatedField)
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
@@ -81,6 +89,7 @@ export class UploadEvidenceDto {
   validUntil?: string;
 
   @ApiPropertyOptional({ type: [String], description: 'Control IDs to link' })
+  @Transform(repeatedField)
   @IsOptional()
   @IsArray()
   @IsUUID('4', { each: true })
@@ -168,18 +177,24 @@ export class CreateFolderDto {
 
 export class EvidenceFilterDto {
   @ApiPropertyOptional({ enum: EvidenceType, isArray: true })
+  @Transform(repeatedField)
   @IsOptional()
   @IsArray()
+  @IsEnum(EvidenceType, { each: true })
   type?: EvidenceType[];
 
   @ApiPropertyOptional({ enum: EvidenceSource, isArray: true })
+  @Transform(repeatedField)
   @IsOptional()
   @IsArray()
+  @IsEnum(EvidenceSource, { each: true })
   source?: EvidenceSource[];
 
   @ApiPropertyOptional({ enum: EvidenceStatus, isArray: true })
+  @Transform(repeatedField)
   @IsOptional()
   @IsArray()
+  @IsEnum(EvidenceStatus, { each: true })
   status?: EvidenceStatus[];
 
   @ApiPropertyOptional()
@@ -188,6 +203,7 @@ export class EvidenceFilterDto {
   category?: string;
 
   @ApiPropertyOptional({ type: [String] })
+  @Transform(repeatedField)
   @IsOptional()
   @IsArray()
   @IsString({ each: true })

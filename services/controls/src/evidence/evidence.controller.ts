@@ -152,6 +152,7 @@ export class EvidenceController {
       user.organizationId
     );
     res.set({
+      'Cache-Control': 'private, no-store',
       'Content-Type': mimeType || 'application/octet-stream',
       'Content-Disposition': `inline; filename="${sanitizeFilename(filename)}"`,
     });

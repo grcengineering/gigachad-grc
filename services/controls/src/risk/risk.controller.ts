@@ -31,6 +31,7 @@ import {
   UpdateMitigationStatusDto,
   UpdateTreatmentDto,
   RiskFilterDto,
+  RiskTrendQueryDto,
   LinkControlDto,
   UpdateControlEffectivenessDto,
   CreateScenarioDto,
@@ -85,8 +86,8 @@ export class RiskController {
 
   @Get('trend')
   @RequirePermission(Resource.RISK, Action.READ)
-  async getTrend(@Query('days') days: string = '90', @User() user: UserContext) {
-    return this.riskService.getTrend(user.organizationId, parseInt(days, 10));
+  async getTrend(@Query() query: RiskTrendQueryDto, @User() user: UserContext) {
+    return this.riskService.getTrend(user.organizationId, query.days ?? 90, query);
   }
 
   @Get(':id')
@@ -257,6 +258,7 @@ export class RiskController {
 
   // Legacy treatment update (backwards compatibility)
   @Put(':id/treatment')
+  @RequirePermission(Resource.RISK, Action.UPDATE)
   async updateTreatment(
     @Param('id') id: string,
     @Body() dto: UpdateTreatmentDto,
@@ -267,6 +269,7 @@ export class RiskController {
 
   // Mark risk as reviewed
   @Post(':id/review')
+  @RequirePermission(Resource.RISK, Action.UPDATE)
   async markReviewed(
     @Param('id') id: string,
     @Body() body: { notes?: string },
@@ -367,6 +370,7 @@ export class RiskController {
   }
 
   @Post(':id/scenarios')
+  @RequirePermission(Resource.RISK, Action.CREATE)
   async createScenario(
     @Param('id') id: string,
     @Body() dto: CreateScenarioDto,

@@ -58,6 +58,7 @@ export class WorkpapersService {
     return this.prisma.auditWorkpaper.findMany({
       where,
       include: {
+        audit: { select: { id: true, name: true, auditId: true } },
         preparedByUser: { select: { id: true, displayName: true, email: true } },
         reviewedByUser: { select: { id: true, displayName: true, email: true } },
         approvedByUser: { select: { id: true, displayName: true, email: true } },
@@ -124,7 +125,13 @@ export class WorkpapersService {
     });
   }
 
-  async review(id: string, organizationId: string, approved: boolean, notes: string, userId: string) {
+  async review(
+    id: string,
+    organizationId: string,
+    approved: boolean,
+    notes: string,
+    userId: string
+  ) {
     const workpaper = await this.findOne(id, organizationId);
     if (workpaper.status !== 'pending_review') {
       throw new BadRequestException('Workpaper must be pending review');
@@ -167,4 +174,3 @@ export class WorkpapersService {
     return this.prisma.auditWorkpaper.delete({ where: { id } });
   }
 }
-

@@ -1,8 +1,9 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
+import { refreshBCDR } from './bcdr';
 import { Button, Input, PageHeader, Select, Textarea } from '@/components/ui';
 
 type AuxiliaryKind = 'recovery-teams' | 'communication' | 'exercise-templates' | 'incidents';
@@ -65,9 +66,7 @@ const OPTIONS: Record<AuxiliaryKind, Array<{ value: string; label: string }>> = 
   ],
 };
 
-const SECONDARY_OPTIONS: Partial<
-  Record<AuxiliaryKind, Array<{ value: string; label: string }>>
-> = {
+const SECONDARY_OPTIONS: Partial<Record<AuxiliaryKind, Array<{ value: string; label: string }>>> = {
   'exercise-templates': [
     { value: 'tabletop', label: 'Tabletop' },
     { value: 'walkthrough', label: 'Walkthrough' },
@@ -132,9 +131,7 @@ function fromRecord(kind: AuxiliaryKind, record: Record<string, unknown>): FormS
   }
   if (kind === 'exercise-templates') {
     const rawQuestions =
-      (record.discussionQuestions as unknown[]) ||
-      (record.discussion_questions as unknown[]) ||
-      [];
+      (record.discussionQuestions as unknown[]) || (record.discussion_questions as unknown[]) || [];
     return {
       ...EMPTY,
       code: read(record, 'templateId', 'template_id'),
@@ -165,6 +162,7 @@ function fromRecord(kind: AuxiliaryKind, record: Record<string, unknown>): FormS
 
 export default function BCDRAuxiliaryForm({ kind, edit = false }: Props) {
   const navigate = useNavigate();
+  const client = useQueryClient();
   const { id } = useParams();
   const labels = LABELS[kind];
   const [form, setForm] = useState<FormState>(EMPTY);
@@ -173,6 +171,7 @@ export default function BCDRAuxiliaryForm({ kind, edit = false }: Props) {
     queryKey: ['bcdr', kind, id, 'edit'],
     queryFn: async () => (await api.get(`/api/bcdr/${kind}/${id}`)).data,
     enabled: edit && Boolean(id),
+    gcTime: 0,
   });
 
   useEffect(() => {
@@ -205,14 +204,14 @@ export default function BCDRAuxiliaryForm({ kind, edit = false }: Props) {
         .filter(Boolean)
         .map((question) => ({ question }));
       return {
-        templateId: form.code,
+        ...(!edit && { templateId: form.code }),
         title: form.name,
-        description: form.description || undefined,
+        description: form.description || (edit ? null : undefined),
         category: form.type,
         scenarioType: form.secondary,
         scenarioNarrative: form.details,
         discussionQuestions,
-        estimatedDuration: form.duration ? Number(form.duration) : undefined,
+        estimatedDuration: form.duration ? Number(form.duration) : edit ? null : undefined,
       };
     }
     return {
@@ -221,7 +220,7 @@ export default function BCDRAuxiliaryForm({ kind, edit = false }: Props) {
       incidentType: form.type,
       severity: form.secondary,
     };
-  }, [form, kind]);
+  }, [edit, form, kind]);
 
   const save = useMutation({
     mutationFn: async () =>
@@ -229,6 +228,7 @@ export default function BCDRAuxiliaryForm({ kind, edit = false }: Props) {
         ? (await api.put(`/api/bcdr/${kind}/${id}`, payload)).data
         : (await api.post(`/api/bcdr/${kind}`, payload)).data,
     onSuccess: (saved) => {
+      void refreshBCDR(client, false);
       toast.success(`${labels.title} ${edit ? 'updated' : 'created'}`);
       if (kind === 'exercise-templates') navigate(labels.list);
       else navigate(`${labels.list}/${saved?.id ?? id}`);
@@ -242,6 +242,15 @@ export default function BCDRAuxiliaryForm({ kind, edit = false }: Props) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (
+      kind === 'exercise-templates' &&
+      (!form.type || !form.secondary || !form.details.trim() || !form.extra.trim())
+    ) {
+      toast.error(
+        'Select a category and scenario type, then enter a narrative and at least one question.'
+      );
+      return;
+    }
     save.mutate();
   };
 
@@ -351,7 +360,7 @@ export default function BCDRAuxiliaryForm({ kind, edit = false }: Props) {
             />
           </>
         )}
-        <div className="flex justify-end gap-3 border-t border-surface-200 pt-4">
+        <div className="flex flex-wrap justify-end gap-3 border-t border-surface-200 pt-4">
           <Button type="button" variant="ghost" onClick={() => navigate(labels.list)}>
             Cancel
           </Button>

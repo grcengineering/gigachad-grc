@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeftIcon, DocumentArrowUpIcon } from '@heroicons/react/24/outline';
 import { Badge, Button, Dialog, Input, Select, Textarea } from '@/components/ui';
-import { authenticatedFetch } from '@/lib/api';
+import api, { questionnairesApi } from '@/lib/api';
+import { formatDateOnly, dateInputValue } from '@/lib/date';
+import { priorities, priorityLabel, questionnaireStatus, trustError } from '@/lib/trust';
+import { readQuestions } from '@/lib/trustImport';
+import QuestionAnswer from '@/components/QuestionAnswer';
 import toast from 'react-hot-toast';
 
 interface Questionnaire {
@@ -29,9 +34,26 @@ interface Question {
 
 export default function QuestionnaireDetail() {
   const { id } = useParams<{ id: string }>();
+  return <QuestionnairePage key={id} id={id!} />;
+}
+
+function QuestionnairePage({ id }: { id: string }) {
   const navigate = useNavigate();
-  const [questionnaire, setQuestionnaire] = useState<Questionnaire | null>(null);
-  const [loading, setLoading] = useState(true);
+  const client = useQueryClient();
+  const {
+    data: questionnaire,
+    isLoading: loading,
+    isError,
+    refetch,
+  } = useQuery<Questionnaire>({
+    queryKey: ['questionnaires', 'detail', id],
+    enabled: id !== 'new',
+    queryFn: async () => {
+      const { data } = await questionnairesApi.get(id);
+      if (data?.id !== id || !Array.isArray(data.questions)) throw new Error('Invalid response');
+      return data;
+    },
+  });
   const [submitting, setSubmitting] = useState(false);
 
   const [showEditModal, setShowEditModal] = useState(false);
@@ -55,155 +77,71 @@ export default function QuestionnaireDetail() {
     description: '',
     priority: 'medium',
     dueDate: '',
-    questionsText: '',
   });
-  const [uploadedFile, setUploadedFile] = useState<File | null>(null);
+  const [questions, setQuestions] = useState<string[]>([]);
+  const [filename, setFilename] = useState('');
   const [parsing, setParsing] = useState(false);
-
-  const fetchQuestionnaire = useCallback(async () => {
-    try {
-      const response = await authenticatedFetch(`/api/questionnaires/${id}`);
-      const data = await response.json();
-      setQuestionnaire(data);
-    } catch (error) {
-      console.error('Error fetching questionnaire:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    if (id && id !== 'new') {
-      fetchQuestionnaire();
-    } else {
-      setLoading(false);
-    }
-  }, [id, fetchQuestionnaire]);
-
-  const updateAnswer = async (questionId: string, answer: string) => {
-    try {
-      await authenticatedFetch(`/api/questionnaires/questions/${questionId}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          answerText: answer,
-          status: 'answered',
-        }),
-      });
-      fetchQuestionnaire();
-    } catch (error) {
-      console.error('Error updating answer:', error);
-    }
-  };
+  const [errorMessage, setErrorMessage] = useState('');
 
   const handleFileUpload = async (file: File) => {
     setParsing(true);
-    setUploadedFile(file);
-
+    setErrorMessage('');
     try {
-      const text = await file.text();
-      let questions: string[] = [];
-
-      // Parse based on file type
-      if (file.name.endsWith('.csv')) {
-        // CSV parsing - assume first column is questions
-        const lines = text.split('\n').filter((line) => line.trim());
-        // Skip header row if it looks like a header
-        const startIndex = lines[0]?.toLowerCase().includes('question') ? 1 : 0;
-        questions = lines
-          .slice(startIndex)
-          .map((line) => {
-            // Get first column value (handles quoted CSV)
-            const match = line.match(/^"([^"]*)"|^([^,]*)/);
-            return match ? (match[1] || match[2]).trim() : line.trim();
-          })
-          .filter((q) => q.length > 0);
-      } else if (file.name.endsWith('.txt')) {
-        // Plain text - one question per line
-        questions = text
-          .split('\n')
-          .map((line) => line.trim())
-          .filter((line) => line.length > 0);
-      } else {
-        // For other formats, just split by lines and clean up
-        questions = text
-          .split('\n')
-          .map((line) => {
-            // Remove common numbering patterns: 1., 1), Q1., etc.
-            return line.replace(/^\s*(\d+[.)]|Q\d+[.)]?)\s*/, '').trim();
-          })
-          .filter((line) => line.length > 0);
-      }
-
-      // Update form with parsed questions
-      setFormData({
-        ...formData,
-        questionsText: questions.join('\n'),
-      });
-
-      toast.success(`Parsed ${questions.length} questions from ${file.name}`);
+      const parsed = await readQuestions(file);
+      setQuestions(parsed);
+      setFilename(file.name);
     } catch (error) {
-      console.error('Error parsing file:', error);
-      toast.error('Failed to parse file. Check the format or paste questions manually.');
+      setErrorMessage(error instanceof Error ? error.message : 'Could not read this file.');
     } finally {
       setParsing(false);
     }
   };
 
+  const validate = (form: typeof formData) => {
+    if (!form.title.trim() || !form.requesterName.trim())
+      return 'Title and requester name are required.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.requesterEmail.trim()))
+      return 'Enter a valid requester email address.';
+    return '';
+  };
+
   const handleSubmitNewQuestionnaire = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || parsing) return;
+    const error =
+      validate(formData) ||
+      (!questions.length && 'Upload a file containing at least one question.');
+    if (error) {
+      setErrorMessage(error);
+      return;
+    }
     setSubmitting(true);
-
+    setErrorMessage('');
     try {
-      // Parse questions from text (one per line, or numbered)
-      const questionLines = formData.questionsText
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0);
-
-      // Create the questionnaire
-      const response = await authenticatedFetch('/api/questionnaires', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          title: formData.title,
-          requesterName: formData.requesterName,
-          requesterEmail: formData.requesterEmail,
-          company: formData.company || undefined,
-          description: formData.description || undefined,
-          priority: formData.priority,
-          dueDate: formData.dueDate ? new Date(formData.dueDate).toISOString() : undefined,
-          status: 'pending',
-        }),
+      const { data } = await questionnairesApi.create({
+        ...formData,
+        title: formData.title.trim(),
+        requesterName: formData.requesterName.trim(),
+        requesterEmail: formData.requesterEmail.trim(),
+        dueDate: formData.dueDate || undefined,
+        status: 'pending',
+        questions,
       });
-
-      const newQuestionnaire = await response.json();
-
-      // Create questions
-      for (let i = 0; i < questionLines.length; i++) {
-        await authenticatedFetch('/api/questionnaires/questions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            questionnaireId: newQuestionnaire.id,
-            questionText: questionLines[i],
-            questionNumber: `${i + 1}`,
-            status: 'pending',
-          }),
-        });
+      await client.invalidateQueries({ queryKey: ['questionnaires'] });
+      if (
+        !data?.id ||
+        !Array.isArray(data.questions) ||
+        data.questions.length !== questions.length
+      ) {
+        setErrorMessage(
+          'Creation could not be confirmed. Check the questionnaire list before retrying.'
+        );
+        return;
       }
-
-      toast.success(`Created questionnaire with ${questionLines.length} questions`);
-      navigate(`/questionnaires/${newQuestionnaire.id}`);
+      toast.success(`Created questionnaire with ${questions.length} questions`);
+      navigate(`/questionnaires/${data.id}`, { replace: true });
     } catch (error) {
-      console.error('Error creating questionnaire:', error);
-      toast.error('Failed to create questionnaire');
+      setErrorMessage(trustError(error, 'Failed to create questionnaire.'));
     } finally {
       setSubmitting(false);
     }
@@ -219,14 +157,15 @@ export default function QuestionnaireDetail() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <button
+          aria-label="Back to questionnaires"
           onClick={() => navigate('/questionnaires')}
           className="p-2 text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-lg transition-colors"
         >
           <ArrowLeftIcon className="w-5 h-5" />
         </button>
-        <div className="flex-1">
+        <div className="min-w-0 flex-1 break-words">
           <h1 className="text-3xl font-bold text-surface-900">
             {id === 'new'
               ? 'Log Incoming Questionnaire'
@@ -239,8 +178,38 @@ export default function QuestionnaireDetail() {
             </p>
           )}
         </div>
+        {questionnaire && (
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setEditForm({
+                  title: questionnaire.title,
+                  requesterName: questionnaire.requesterName,
+                  requesterEmail: questionnaire.requesterEmail,
+                  company: questionnaire.company ?? '',
+                  description: questionnaire.description ?? '',
+                  priority:
+                    questionnaire.priority === 'urgent' ? 'critical' : questionnaire.priority,
+                  dueDate: dateInputValue(questionnaire.dueDate),
+                });
+                setShowEditModal(true);
+              }}
+            >
+              Edit
+            </Button>
+            <Button variant="danger" onClick={() => setShowDeleteConfirm(true)}>
+              Delete
+            </Button>
+          </div>
+        )}
       </div>
 
+      {isError && (
+        <div role="alert">
+          Could not load questionnaire. <Button onClick={() => refetch()}>Try again</Button>
+        </div>
+      )}
       {id === 'new' ? (
         <form onSubmit={handleSubmitNewQuestionnaire} className="space-y-6">
           <div className="bg-white border border-surface-200 rounded-lg p-6 space-y-4">
@@ -252,6 +221,7 @@ export default function QuestionnaireDetail() {
                   Requester Name <span className="text-red-600">*</span>
                 </label>
                 <Input
+                  aria-label="Requester Name"
                   type="text"
                   required
                   value={formData.requesterName}
@@ -265,6 +235,7 @@ export default function QuestionnaireDetail() {
                   Requester Email <span className="text-red-600">*</span>
                 </label>
                 <Input
+                  aria-label="Requester Email"
                   type="email"
                   required
                   value={formData.requesterEmail}
@@ -276,6 +247,7 @@ export default function QuestionnaireDetail() {
               <div>
                 <label className="block text-sm font-medium text-surface-600 mb-1">Company</label>
                 <Input
+                  aria-label="Company"
                   type="text"
                   value={formData.company}
                   onChange={(e) => setFormData({ ...formData, company: e.target.value })}
@@ -288,6 +260,7 @@ export default function QuestionnaireDetail() {
                   Title <span className="text-red-600">*</span>
                 </label>
                 <Input
+                  aria-label="Title"
                   type="text"
                   required
                   value={formData.title}
@@ -301,18 +274,14 @@ export default function QuestionnaireDetail() {
                 <Select
                   value={formData.priority}
                   onChange={(v) => setFormData({ ...formData, priority: v })}
-                  options={[
-                    { value: 'low', label: 'Low' },
-                    { value: 'medium', label: 'Medium' },
-                    { value: 'high', label: 'High' },
-                    { value: 'urgent', label: 'Urgent' },
-                  ]}
+                  options={priorities}
                 />
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-surface-600 mb-1">Due Date</label>
                 <Input
+                  aria-label="Due Date"
                   type="date"
                   value={formData.dueDate}
                   onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
@@ -323,6 +292,7 @@ export default function QuestionnaireDetail() {
             <div>
               <label className="block text-sm font-medium text-surface-600 mb-1">Description</label>
               <Textarea
+                aria-label="Description"
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                 rows={2}
@@ -336,45 +306,53 @@ export default function QuestionnaireDetail() {
               Upload Questionnaire <span className="text-red-600">*</span>
             </h2>
             <p className="text-sm text-surface-600">
-              Upload the questionnaire file you received from the customer. Supports CSV, Excel,
-              Word, PDF, and text files.
+              Use a Question column or the first column in CSV and XLSX files. For DOCX and TXT, put
+              each question on its own line.
             </p>
 
-            {!formData.questionsText ? (
-              <div className="border-2 border-dashed border-surface-300 rounded-lg p-12">
+            {!questions.length ? (
+              <div
+                className="border-2 border-dashed border-surface-300 rounded-lg p-6 sm:p-12"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const file = e.dataTransfer.files[0];
+                  if (file && !parsing && !submitting) void handleFileUpload(file);
+                }}
+              >
                 <input
                   type="file"
-                  accept=".csv,.txt,.xlsx,.xls,.doc,.docx,.pdf"
+                  accept=".csv,.txt,.xlsx,.docx"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
+                    e.target.value = '';
                     if (file) handleFileUpload(file);
                   }}
-                  className="hidden"
+                  className="peer sr-only"
                   id="questionnaire-file-upload"
                   disabled={parsing}
                 />
                 <label
                   htmlFor="questionnaire-file-upload"
-                  className="cursor-pointer flex flex-col items-center"
+                  className="cursor-pointer flex flex-col items-center peer-focus-visible:ring-2"
                 >
                   <DocumentArrowUpIcon className="w-16 h-16 text-surface-500 mb-3" />
                   <span className="text-surface-900 text-lg mb-2">
                     {parsing ? 'Parsing file...' : 'Click to upload questionnaire'}
                   </span>
                   <span className="text-sm text-surface-600 mb-1">or drag and drop</span>
-                  <span className="text-xs text-surface-500">CSV, Excel, Word, PDF, or TXT</span>
+                  <span className="text-xs text-surface-500">CSV, XLSX, DOCX, or TXT</span>
                 </label>
               </div>
             ) : (
               <div className="space-y-3">
-                <div className="flex items-center justify-between p-4 bg-white rounded-lg border border-surface-200">
-                  <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 p-4 bg-white rounded-lg border border-surface-200">
+                  <div className="flex min-w-0 items-center gap-3">
                     <DocumentArrowUpIcon className="w-6 h-6 text-emerald-700" />
                     <div>
-                      <p className="text-surface-900 font-medium">{uploadedFile?.name}</p>
+                      <p className="text-surface-900 font-medium break-all">{filename}</p>
                       <p className="text-sm text-surface-600">
-                        {formData.questionsText.split('\n').filter((l) => l.trim()).length}{' '}
-                        questions parsed
+                        {questions.length} questions parsed
                       </p>
                     </div>
                   </div>
@@ -382,9 +360,11 @@ export default function QuestionnaireDetail() {
                     type="button"
                     variant="secondary"
                     size="sm"
+                    disabled={submitting}
                     onClick={() => {
-                      setFormData({ ...formData, questionsText: '' });
-                      setUploadedFile(null);
+                      setQuestions([]);
+                      setFilename('');
+                      setErrorMessage('');
                     }}
                   >
                     Replace File
@@ -397,21 +377,15 @@ export default function QuestionnaireDetail() {
                     Parsed Questions Preview:
                   </h4>
                   <ol className="space-y-1 text-sm text-surface-700">
-                    {formData.questionsText
-                      .split('\n')
-                      .filter((l) => l.trim())
-                      .slice(0, 10)
-                      .map((q, i) => (
-                        <li key={i} className="flex gap-2">
-                          <span className="text-surface-500 min-w-[2rem]">{i + 1}.</span>
-                          <span>{q}</span>
-                        </li>
-                      ))}
-                    {formData.questionsText.split('\n').filter((l) => l.trim()).length > 10 && (
+                    {questions.slice(0, 10).map((q, i) => (
+                      <li key={i} className="flex gap-2">
+                        <span className="text-surface-500 min-w-[2rem]">{i + 1}.</span>
+                        <span className="min-w-0 break-words whitespace-pre-wrap">{q}</span>
+                      </li>
+                    ))}
+                    {questions.length > 10 && (
                       <li className="text-surface-500 italic">
-                        ... and{' '}
-                        {formData.questionsText.split('\n').filter((l) => l.trim()).length - 10}{' '}
-                        more questions
+                        ... and {questions.length - 10} more questions
                       </li>
                     )}
                   </ol>
@@ -420,7 +394,12 @@ export default function QuestionnaireDetail() {
             )}
           </div>
 
-          <div className="flex justify-end gap-2">
+          {errorMessage && (
+            <p role="alert" className="text-red-700">
+              {errorMessage}
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
               variant="secondary"
@@ -429,7 +408,7 @@ export default function QuestionnaireDetail() {
             >
               Cancel
             </Button>
-            <Button type="submit" variant="primary" disabled={submitting}>
+            <Button type="submit" variant="primary" disabled={submitting || parsing}>
               {submitting ? 'Creating...' : 'Create Questionnaire'}
             </Button>
           </div>
@@ -444,7 +423,7 @@ export default function QuestionnaireDetail() {
                 <dd>
                   <Badge
                     variant={
-                      questionnaire.status === 'completed'
+                      ['answered', 'approved'].includes(questionnaire.status)
                         ? 'success'
                         : questionnaire.status === 'in_progress'
                           ? 'info'
@@ -452,7 +431,7 @@ export default function QuestionnaireDetail() {
                     }
                     size="sm"
                   >
-                    {questionnaire.status.replace('_', ' ')}
+                    {questionnaireStatus(questionnaire.status)}
                   </Badge>
                 </dd>
               </div>
@@ -461,15 +440,11 @@ export default function QuestionnaireDetail() {
                 <dd>
                   <Badge
                     variant={
-                      questionnaire.priority === 'urgent'
-                        ? 'danger'
-                        : questionnaire.priority === 'high'
-                          ? 'warning'
-                          : 'warning'
+                      ['critical', 'urgent'].includes(questionnaire.priority) ? 'danger' : 'warning'
                     }
                     size="sm"
                   >
-                    {questionnaire.priority}
+                    {priorityLabel(questionnaire.priority)}
                   </Badge>
                 </dd>
               </div>
@@ -477,7 +452,7 @@ export default function QuestionnaireDetail() {
                 <div>
                   <dt className="text-sm font-medium text-surface-600 mb-1">Due Date</dt>
                   <dd className="text-sm text-surface-900">
-                    {new Date(questionnaire.dueDate).toLocaleDateString()}
+                    {formatDateOnly(questionnaire.dueDate)}
                   </dd>
                 </div>
               )}
@@ -487,10 +462,11 @@ export default function QuestionnaireDetail() {
           {/* Questions */}
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-surface-900">Questions</h2>
+            {!questionnaire.questions.length && <p>No questions have been added.</p>}
             {questionnaire.questions.map((question, index) => (
               <div key={question.id} className="bg-white border border-surface-200 rounded-lg p-6">
                 <div className="flex items-start justify-between mb-4">
-                  <div className="flex-1">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-3 mb-2">
                       <span className="text-sm font-medium text-surface-500">
                         {question.questionNumber || `Q${index + 1}`}
@@ -502,7 +478,7 @@ export default function QuestionnaireDetail() {
                       )}
                       <Badge
                         variant={
-                          question.status === 'answered'
+                          question.status === 'completed'
                             ? 'success'
                             : question.status === 'in_progress'
                               ? 'info'
@@ -513,18 +489,12 @@ export default function QuestionnaireDetail() {
                         {question.status.replace('_', ' ')}
                       </Badge>
                     </div>
-                    <p className="text-surface-900 font-medium mb-4">{question.questionText}</p>
+                    <p className="text-surface-900 font-medium mb-4 break-words whitespace-pre-wrap">
+                      {question.questionText}
+                    </p>
                   </div>
                 </div>
-                <div>
-                  <label className="block text-sm font-medium text-surface-600 mb-2">Answer</label>
-                  <Textarea
-                    value={question.answerText || ''}
-                    onChange={(e) => updateAnswer(question.id, e.target.value)}
-                    rows={4}
-                    placeholder="Enter your answer here..."
-                  />
-                </div>
+                <QuestionAnswer id={question.id} answer={question.answerText} />
               </div>
             ))}
           </div>
@@ -544,18 +514,25 @@ export default function QuestionnaireDetail() {
             </Button>
             <Button
               variant="primary"
+              disabled={submitting}
               onClick={async () => {
+                const error = validate(editForm);
+                if (error) return void toast.error(error);
+                setSubmitting(true);
                 try {
-                  await authenticatedFetch(`/api/questionnaires/${id}`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(editForm),
+                  await api.patch(`/api/questionnaires/${id}`, {
+                    ...editForm,
+                    title: editForm.title.trim(),
+                    requesterName: editForm.requesterName.trim(),
+                    requesterEmail: editForm.requesterEmail.trim(),
+                    dueDate: editForm.dueDate || null,
                   });
+                  await client.invalidateQueries({ queryKey: ['questionnaires'] });
                   setShowEditModal(false);
-                  fetchQuestionnaire();
                 } catch (error) {
-                  console.error('Error updating questionnaire:', error);
-                  toast.error('Failed to update questionnaire');
+                  toast.error(trustError(error, 'Failed to update questionnaire.'));
+                } finally {
+                  setSubmitting(false);
                 }
               }}
             >
@@ -568,6 +545,7 @@ export default function QuestionnaireDetail() {
           <div>
             <label className="block text-sm font-medium text-surface-600 mb-1">Title</label>
             <Input
+              aria-label="Title"
               type="text"
               value={editForm.title}
               onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
@@ -579,6 +557,7 @@ export default function QuestionnaireDetail() {
                 Requester Name
               </label>
               <Input
+                aria-label="Requester Name"
                 type="text"
                 value={editForm.requesterName}
                 onChange={(e) => setEditForm({ ...editForm, requesterName: e.target.value })}
@@ -589,6 +568,7 @@ export default function QuestionnaireDetail() {
                 Requester Email
               </label>
               <Input
+                aria-label="Requester Email"
                 type="email"
                 value={editForm.requesterEmail}
                 onChange={(e) => setEditForm({ ...editForm, requesterEmail: e.target.value })}
@@ -599,6 +579,7 @@ export default function QuestionnaireDetail() {
             <div>
               <label className="block text-sm font-medium text-surface-600 mb-1">Company</label>
               <Input
+                aria-label="Company"
                 type="text"
                 value={editForm.company}
                 onChange={(e) => setEditForm({ ...editForm, company: e.target.value })}
@@ -609,17 +590,14 @@ export default function QuestionnaireDetail() {
               <Select
                 value={editForm.priority}
                 onChange={(v) => setEditForm({ ...editForm, priority: v })}
-                options={[
-                  { value: 'low', label: 'Low' },
-                  { value: 'medium', label: 'Medium' },
-                  { value: 'high', label: 'High' },
-                ]}
+                options={priorities}
               />
             </div>
           </div>
           <div>
             <label className="block text-sm font-medium text-surface-600 mb-1">Due Date</label>
             <Input
+              aria-label="Due Date"
               type="date"
               value={editForm.dueDate}
               onChange={(e) => setEditForm({ ...editForm, dueDate: e.target.value })}
@@ -628,6 +606,7 @@ export default function QuestionnaireDetail() {
           <div>
             <label className="block text-sm font-medium text-surface-600 mb-1">Description</label>
             <Textarea
+              aria-label="Description"
               value={editForm.description}
               onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
               rows={3}
@@ -649,15 +628,20 @@ export default function QuestionnaireDetail() {
             </Button>
             <Button
               variant="danger"
+              disabled={submitting}
               onClick={async () => {
+                setSubmitting(true);
                 try {
-                  await authenticatedFetch(`/api/questionnaires/${id}`, {
-                    method: 'DELETE',
+                  await questionnairesApi.delete(id);
+                  await client.invalidateQueries({
+                    queryKey: ['questionnaires'],
+                    refetchType: 'none',
                   });
-                  navigate('/questionnaires');
+                  navigate('/questionnaires', { replace: true });
                 } catch (error) {
-                  console.error('Error deleting questionnaire:', error);
-                  toast.error('Failed to delete questionnaire');
+                  toast.error(trustError(error, 'Failed to delete questionnaire.'));
+                } finally {
+                  setSubmitting(false);
                 }
               }}
             >

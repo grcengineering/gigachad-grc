@@ -4,6 +4,9 @@ import {
   IsOptional,
   IsArray,
   IsEnum,
+  IsInt,
+  Min,
+  Max,
   IsUUID,
   IsDateString,
 } from 'class-validator';
@@ -21,6 +24,7 @@ export enum TestingFrequency {
   WEEKLY = 'weekly',
   MONTHLY = 'monthly',
   QUARTERLY = 'quarterly',
+  SEMI_ANNUALLY = 'semi_annually',
   ANNUALLY = 'annually',
   AS_NEEDED = 'as_needed',
 }
@@ -32,11 +36,13 @@ export enum TestResult {
   NOT_TESTED = 'not_tested',
 }
 
-export class UpdateImplementationDto {
-  @ApiPropertyOptional({ enum: ImplementationStatus })
+export class ImplementationDetailsDto {
+  @ApiPropertyOptional({ minimum: 0, maximum: 100, nullable: true })
   @IsOptional()
-  @IsEnum(ImplementationStatus)
-  status?: ImplementationStatus;
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  effectivenessScore?: number | null;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -52,6 +58,13 @@ export class UpdateImplementationDto {
   @IsOptional()
   @IsEnum(TestingFrequency)
   testingFrequency?: TestingFrequency;
+}
+
+export class UpdateImplementationDto extends ImplementationDetailsDto {
+  @ApiPropertyOptional({ enum: ImplementationStatus })
+  @IsOptional()
+  @IsEnum(ImplementationStatus)
+  status?: ImplementationStatus;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -139,6 +152,3 @@ export class ImplementationFilterDto {
   @IsOptional()
   limit?: number;
 }
-
-
-

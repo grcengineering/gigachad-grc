@@ -5,6 +5,7 @@ import {
   CatalogFrameworkMeta,
   listCatalogFrameworks,
   getCatalogFramework,
+  getFrameworkMeta,
   flattenRequirements,
 } from './catalog';
 
@@ -34,12 +35,12 @@ export class FrameworkCatalogService {
   /**
    * Get detailed framework with all requirements
    */
-  getFrameworkDetails(catalogId: string): CatalogFramework {
+  getFrameworkDetails(catalogId: string): CatalogFramework & CatalogFrameworkMeta {
     const framework = getCatalogFramework(catalogId);
     if (!framework) {
       throw new NotFoundException(`Framework with catalog ID '${catalogId}' not found in catalog`);
     }
-    return framework;
+    return { ...getFrameworkMeta(framework), ...framework };
   }
 
   /**

@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsDateString, IsArray, IsEnum } from 'class-validator';
+import { IsString, IsOptional, IsDateString, IsArray, IsEnum, Matches } from 'class-validator';
 
 // Security: Enum validation prevents injection of arbitrary values
 export enum FindingSeverity {
@@ -22,12 +22,15 @@ export class CreateFindingDto {
   organizationId?: string;
 
   @IsString()
+  @Matches(/\S/)
   auditId: string;
 
   @IsString()
+  @Matches(/\S/)
   title: string;
 
   @IsString()
+  @Matches(/\S/)
   description: string;
 
   @IsEnum(FindingCategory, { message: 'category must be a valid finding category' })
@@ -53,7 +56,7 @@ export class CreateFindingDto {
   remediationOwner?: string;
 
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   targetDate?: string;
 
   @IsOptional()

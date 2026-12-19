@@ -1,4 +1,15 @@
-import { IsString, IsOptional, IsDateString, IsArray, IsObject, IsEnum } from 'class-validator';
+import {
+  ArrayNotEmpty,
+  IsString,
+  IsOptional,
+  IsDateString,
+  IsArray,
+  IsObject,
+  IsEnum,
+  IsEmail,
+  Matches,
+  ValidateIf,
+} from 'class-validator';
 import { Priority, QuestionnaireStatus } from '@prisma/client';
 
 export class CreateQuestionnaireDto {
@@ -7,9 +18,10 @@ export class CreateQuestionnaireDto {
   organizationId?: string;
 
   @IsString()
+  @Matches(/\S/)
   requesterName: string;
 
-  @IsString()
+  @IsEmail()
   requesterEmail: string;
 
   @IsString()
@@ -21,7 +33,16 @@ export class CreateQuestionnaireDto {
   company?: string;
 
   @IsString()
+  @Matches(/\S/)
   title: string;
+
+  // Legacy integrations can still add questions separately. An import is all-or-nothing.
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsString({ each: true })
+  @Matches(/\S/, { each: true })
+  questions?: string[];
 
   @IsString()
   @IsOptional()
@@ -35,7 +56,7 @@ export class CreateQuestionnaireDto {
   @IsOptional()
   priority?: Priority;
 
-  @IsDateString()
+  @IsDateString({ strict: true })
   @IsOptional()
   dueDate?: string;
 

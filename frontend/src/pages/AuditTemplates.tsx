@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { ClipboardList, Plus, Search, Copy, PlayCircle, Pencil, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
+import { auditTypes as AUDIT_TYPE_OPTS, invalidateAudits, scheduleError } from '@/lib/audits';
 import { useDebounce } from '@/hooks/useDebounce';
 import {
   Badge,
@@ -41,13 +42,6 @@ interface TemplatesResponse {
   templates?: AuditTemplate[];
   data?: AuditTemplate[];
 }
-
-const AUDIT_TYPE_OPTS = [
-  { value: 'internal', label: 'Internal' },
-  { value: 'external', label: 'External' },
-  { value: 'surveillance', label: 'Surveillance' },
-  { value: 'certification', label: 'Certification' },
-];
 
 const AUDIT_TYPE_LABEL: Record<string, string> = Object.fromEntries(
   AUDIT_TYPE_OPTS.map((o) => [o.value, o.label])
@@ -89,7 +83,8 @@ export default function AuditTemplates() {
     plannedEndDate: '',
   });
 
-  const { data, isLoading } = useQuery<TemplatesResponse | AuditTemplate[]>({
+  const dateError = scheduleError(auditForm.plannedStartDate, auditForm.plannedEndDate);
+  const { data, isLoading, isError, refetch } = useQuery<TemplatesResponse | AuditTemplate[]>({
     queryKey: ['audit-templates', { search: debouncedSearch, framework, auditType }],
     queryFn: async () => {
       const params: Record<string, string> = {};
@@ -147,10 +142,12 @@ export default function AuditTemplates() {
         await (editingTemplate
           ? api.put(`/api/audit/templates/${editingTemplate.id}`, {
               ...templateForm,
-              framework: templateForm.framework || undefined,
+              name: templateForm.name.trim(),
+              framework: templateForm.framework || null,
             })
           : api.post('/api/audit/templates', {
               ...templateForm,
+              name: templateForm.name.trim(),
               framework: templateForm.framework || undefined,
               checklistItems: [],
               requestTemplates: [],
@@ -198,14 +195,15 @@ export default function AuditTemplates() {
       (
         await api.post('/api/audit/templates/create-audit', {
           templateId: selectedTemplate?.id,
-          name: auditForm.name,
+          name: auditForm.name.trim(),
           plannedStartDate: auditForm.plannedStartDate || undefined,
           plannedEndDate: auditForm.plannedEndDate || undefined,
           createRequests: true,
           createTestProcedures: true,
         })
       ).data,
-    onSuccess: (audit) => {
+    onSuccess: async (audit) => {
+      await invalidateAudits(queryClient);
       toast.success('Audit created from template');
       setSelectedTemplate(null);
       navigate(`/audits/${audit.id}`);
@@ -266,7 +264,12 @@ export default function AuditTemplates() {
         />
       </FilterBar>
 
-      {isLoading ? (
+      {isError ? (
+        <EmptyState
+          title="Could not load templates"
+          action={<Button onClick={() => refetch()}>Retry</Button>}
+        />
+      ) : isLoading ? (
         <Card>
           <CardBody>
             <SkeletonRows rows={6} />
@@ -482,17 +485,13 @@ export default function AuditTemplates() {
             label="Audit Type"
             value={templateForm.auditType}
             options={AUDIT_TYPE_OPTS}
-            onChange={(value) =>
-              setTemplateForm((current) => ({ ...current, auditType: value }))
-            }
+            onChange={(value) => setTemplateForm((current) => ({ ...current, auditType: value }))}
           />
           <Select
             label="Framework"
             value={templateForm.framework}
             options={FRAMEWORK_OPTS}
-            onChange={(value) =>
-              setTemplateForm((current) => ({ ...current, framework: value }))
-            }
+            onChange={(value) => setTemplateForm((current) => ({ ...current, framework: value }))}
             clearable
           />
         </div>
@@ -511,7 +510,7 @@ export default function AuditTemplates() {
             <Button
               onClick={() => createAudit.mutate()}
               loading={createAudit.isPending}
-              disabled={!auditForm.name.trim()}
+              disabled={!auditForm.name.trim() || !!dateError}
             >
               Create Audit
             </Button>
@@ -544,6 +543,7 @@ export default function AuditTemplates() {
             <Input
               type="date"
               label="Planned End"
+              invalid={!!dateError}
               value={auditForm.plannedEndDate}
               onChange={(event) =>
                 setAuditForm((current) => ({
@@ -553,6 +553,11 @@ export default function AuditTemplates() {
               }
             />
           </div>
+          {dateError && (
+            <p role="alert" className="text-small text-red-700">
+              {dateError}
+            </p>
+          )}
         </div>
       </Dialog>
     </div>

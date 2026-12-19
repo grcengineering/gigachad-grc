@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Beaker, CheckCircle2, AlertTriangle, ListChecks, Search, Plus } from 'lucide-react';
 import api from '@/lib/api';
+import { formatDateOnly } from '@/lib/date';
 import {
   Badge,
   Button,
@@ -109,8 +110,8 @@ export default function DRTests() {
     setPage(1);
   }, [debouncedSearch, typeFilter, statusFilter]);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['dr-tests', debouncedSearch, typeFilter, statusFilter, page],
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['bcdr', 'dr-tests', debouncedSearch, typeFilter, statusFilter, page],
     queryFn: async () => {
       const params: Record<string, string | number> = { page, limit: PAGE_SIZE };
       if (debouncedSearch) params.search = debouncedSearch;
@@ -122,7 +123,7 @@ export default function DRTests() {
   });
 
   const { data: stats } = useQuery<DRTestStats>({
-    queryKey: ['dr-tests', 'stats'],
+    queryKey: ['bcdr', 'dr-tests', 'stats'],
     queryFn: async () => {
       const res = await api.get('/api/bcdr/tests/stats');
       return res.data;
@@ -213,7 +214,7 @@ export default function DRTests() {
       cell: ({ row }) => {
         const d = row.original.scheduled_date;
         if (!d) return <span className="text-surface-500">—</span>;
-        return <span className="text-surface-700">{new Date(d).toLocaleDateString()}</span>;
+        return <span className="text-surface-700">{formatDateOnly(d)}</span>;
       },
     },
     {
@@ -333,30 +334,36 @@ export default function DRTests() {
         getRowId={(t) => t.id}
         onRowClick={(t) => navigate(`/bcdr/tests/${t.id}`)}
         emptyState={
-          <EmptyState
-            icon={<Beaker className="h-8 w-8" />}
-            title="No DR tests found"
-            description={
-              activeFilters.length
-                ? 'Try clearing your filters to see all tests.'
-                : 'Schedule your first DR test to start tracking recovery readiness.'
-            }
-            action={
-              activeFilters.length ? (
-                <Button variant="outline" size="sm" onClick={clearAll}>
-                  Clear filters
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  leftIcon={<Plus className="h-4 w-4" />}
-                  onClick={() => navigate('/bcdr/tests/new')}
-                >
-                  Schedule Test
-                </Button>
-              )
-            }
-          />
+          isError ? (
+            <p role="alert" className="p-4">
+              Unable to load DR tests. Try again or clear your filters.
+            </p>
+          ) : (
+            <EmptyState
+              icon={<Beaker className="h-8 w-8" />}
+              title="No DR tests found"
+              description={
+                activeFilters.length
+                  ? 'Try clearing your filters to see all tests.'
+                  : 'Schedule your first DR test to start tracking recovery readiness.'
+              }
+              action={
+                activeFilters.length ? (
+                  <Button variant="outline" size="sm" onClick={clearAll}>
+                    Clear filters
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    leftIcon={<Plus className="h-4 w-4" />}
+                    onClick={() => navigate('/bcdr/tests/new')}
+                  >
+                    Schedule Test
+                  </Button>
+                )
+              }
+            />
+          )
         }
       />
 

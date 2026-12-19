@@ -1,6 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 import {
   ExternalLink,
   FileText,
@@ -18,7 +17,10 @@ import {
   File as FileIcon,
   Maximize2,
 } from 'lucide-react';
-import { authenticatedFetch, evidenceApi } from '@/lib/api';
+import { evidenceApi } from '@/lib/api';
+import { DocumentTextPreview } from '@/components/DocumentTextPreview';
+import { DocumentMediaPreview } from '@/components/DocumentMediaPreview';
+import { formatDateOnly } from '@/lib/date';
 import { saveBlob } from '@/lib/download';
 import toast from 'react-hot-toast';
 import { Button, Badge, Drawer, Skeleton, type BadgeVariant } from '@/components/ui';
@@ -72,9 +74,12 @@ function formatSize(bytes?: number): string {
 
 export function EvidenceDrawer({ evidenceId, open, onClose }: EvidenceDrawerProps) {
   const navigate = useNavigate();
-  const [previewError, setPreviewError] = useState(false);
-
-  const { data: evidence, isLoading } = useQuery<EvidenceDetail>({
+  const {
+    data: evidence,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery<EvidenceDetail>({
     queryKey: ['evidence', evidenceId],
     queryFn: () => evidenceApi.get(evidenceId!).then((res) => res.data),
     enabled: !!evidenceId && open,
@@ -108,7 +113,9 @@ export function EvidenceDrawer({ evidenceId, open, onClose }: EvidenceDrawerProp
       onClose={onClose}
       size="lg"
       title={
-        isLoading || !evidence ? (
+        isError ? (
+          'Couldn’t load evidence'
+        ) : isLoading || !evidence ? (
           <Skeleton className="h-5 w-64" />
         ) : (
           <span className="flex items-center gap-2.5">
@@ -118,7 +125,7 @@ export function EvidenceDrawer({ evidenceId, open, onClose }: EvidenceDrawerProp
         )
       }
       footer={
-        <>
+        <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             Close
           </Button>
@@ -134,10 +141,15 @@ export function EvidenceDrawer({ evidenceId, open, onClose }: EvidenceDrawerProp
           <Button leftIcon={<ExternalLink className="h-4 w-4" />} onClick={openFullPage}>
             Open full page
           </Button>
-        </>
+        </div>
       }
     >
-      {isLoading || !evidence ? (
+      {isError ? (
+        <div role="alert" className="space-y-3">
+          <p>The evidence details could not be loaded.</p>
+          <Button onClick={() => refetch()}>Try again</Button>
+        </div>
+      ) : isLoading || !evidence ? (
         <div className="space-y-4">
           <Skeleton className="h-6 w-32" />
           <Skeleton className="h-20" />
@@ -183,11 +195,10 @@ export function EvidenceDrawer({ evidenceId, open, onClose }: EvidenceDrawerProp
           {evidence.filename && (
             <Section title="Preview">
               <EvidencePreview
+                key={evidence.id}
                 evidenceId={evidence.id}
                 filename={evidence.filename}
                 mimeType={evidence.mimeType}
-                previewError={previewError}
-                onPreviewError={() => setPreviewError(true)}
                 onOpenFull={openFullPage}
                 onDownload={handleDownload}
               />
@@ -255,7 +266,7 @@ export function EvidenceDrawer({ evidenceId, open, onClose }: EvidenceDrawerProp
                             : ''
                       }
                     >
-                      {new Date(evidence.validUntil).toLocaleDateString()}
+                      {formatDateOnly(evidence.validUntil)}
                     </span>
                   }
                 />
@@ -371,7 +382,9 @@ function MetaField({
         {icon}
         <span>{label}</span>
       </div>
-      <div className="text-small text-surface-800 font-medium">{value}</div>
+      <div className="text-small text-surface-800 font-medium [overflow-wrap:anywhere]">
+        {value}
+      </div>
     </div>
   );
 }
@@ -429,16 +442,12 @@ function EvidencePreview({
   evidenceId,
   filename,
   mimeType,
-  previewError,
-  onPreviewError,
   onOpenFull,
   onDownload,
 }: {
   evidenceId: string;
   filename: string;
   mimeType?: string;
-  previewError: boolean;
-  onPreviewError: () => void;
   onOpenFull: () => void;
   onDownload: () => void;
 }) {
@@ -446,8 +455,7 @@ function EvidencePreview({
   const Icon = fileKindIcon(kind);
   const previewUrl = `/api/evidence/${evidenceId}/preview`;
 
-  // Non-previewable / errored: file card with download CTA
-  if (previewError || kind === 'other' || kind === 'doc' || kind === 'spreadsheet') {
+  if (kind === 'other' || kind === 'doc' || kind === 'spreadsheet') {
     return (
       <div className="rounded-md border border-surface-200 bg-surface-50/60 p-4">
         <div className="flex items-start gap-3">
@@ -489,11 +497,11 @@ function EvidencePreview({
   if (kind === 'image') {
     return (
       <div className="relative group rounded-md border border-surface-200 overflow-hidden bg-surface-50/60">
-        <img
-          src={previewUrl}
-          alt={filename}
+        <DocumentMediaPreview
+          kind="image"
+          url={previewUrl}
+          title={filename}
           className="block max-h-80 w-full object-contain bg-white cursor-zoom-in"
-          onError={onPreviewError}
           onClick={onOpenFull}
         />
         <button
@@ -511,44 +519,15 @@ function EvidencePreview({
   if (kind === 'pdf') {
     return (
       <div className="rounded-md border border-surface-200 overflow-hidden bg-white">
-        <iframe
-          src={previewUrl}
+        <DocumentMediaPreview
+          kind="pdf"
+          url={previewUrl}
           title={filename}
           className="block w-full h-[420px]"
-          onError={onPreviewError}
         />
       </div>
     );
   }
 
-  // text/json/etc — show in scrollable pre, fetched as text
-  return <TextPreview previewUrl={previewUrl} onError={onPreviewError} />;
-}
-
-function TextPreview({ previewUrl, onError }: { previewUrl: string; onError: () => void }) {
-  const { data, isLoading } = useQuery<string>({
-    queryKey: ['evidence-text-preview', previewUrl],
-    queryFn: () =>
-      authenticatedFetch(previewUrl)
-        .then((r) => {
-          if (!r.ok) throw new Error('preview failed');
-          return r.text();
-        })
-        .catch((e) => {
-          onError();
-          throw e;
-        }),
-  });
-
-  if (isLoading) return <Skeleton className="h-40" />;
-  if (!data) return null;
-
-  return (
-    <div className="rounded-md border border-surface-200 overflow-hidden bg-white">
-      <pre className="text-xs text-surface-800 p-3 max-h-80 overflow-auto whitespace-pre-wrap font-mono">
-        {data.slice(0, 8000)}
-        {data.length > 8000 && '\n\n…truncated. Open full page to see all.'}
-      </pre>
-    </div>
-  );
+  return <DocumentTextPreview url={previewUrl} compact />;
 }

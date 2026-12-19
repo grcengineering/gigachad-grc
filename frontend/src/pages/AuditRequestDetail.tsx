@@ -4,6 +4,8 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, FileText, MessageSquare } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
+import { invalidateAudits } from '@/lib/audits';
+import { formatDateOnly } from '@/lib/date';
 import {
   Badge,
   Button,
@@ -87,8 +89,7 @@ export default function AuditRequestDetail() {
       (await api.patch(`/api/audit-requests/${id}`, { status })).data,
     onSuccess: () => {
       toast.success('Request status updated');
-      queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: ['audit-requests'] });
+      return invalidateAudits(queryClient);
     },
     onError: (error: any) =>
       toast.error(error?.response?.data?.message || 'Unable to update request'),
@@ -100,10 +101,9 @@ export default function AuditRequestDetail() {
     onSuccess: () => {
       setComment('');
       toast.success('Comment added');
-      queryClient.invalidateQueries({ queryKey });
+      return invalidateAudits(queryClient);
     },
-    onError: (error: any) =>
-      toast.error(error?.response?.data?.message || 'Unable to add comment'),
+    onError: (error: any) => toast.error(error?.response?.data?.message || 'Unable to add comment'),
   });
 
   const submitComment = (event: FormEvent) => {
@@ -174,7 +174,16 @@ export default function AuditRequestDetail() {
               <div>
                 <dt className="text-xs uppercase text-surface-500">Audit</dt>
                 <dd className="mt-1 text-surface-900">
-                  {data.audit ? `${data.audit.auditId} — ${data.audit.name}` : '—'}
+                  {data.audit ? (
+                    <Link
+                      className="text-brand-700 hover:underline"
+                      to={`/audits/${data.audit.id}`}
+                    >
+                      {data.audit.auditId} — {data.audit.name}
+                    </Link>
+                  ) : (
+                    '—'
+                  )}
                 </dd>
               </div>
               <div>
@@ -189,9 +198,7 @@ export default function AuditRequestDetail() {
               </div>
               <div>
                 <dt className="text-xs uppercase text-surface-500">Due Date</dt>
-                <dd className="mt-1 text-surface-900">
-                  {data.dueDate ? new Date(data.dueDate).toLocaleDateString() : '—'}
-                </dd>
+                <dd className="mt-1 text-surface-900">{formatDateOnly(data.dueDate)}</dd>
               </div>
             </dl>
           </CardBody>

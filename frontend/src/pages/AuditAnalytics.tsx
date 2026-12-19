@@ -67,7 +67,7 @@ function maxValue(values: number[]) {
 }
 
 export default function AuditAnalytics() {
-  const { data, isLoading } = useQuery<AnalyticsResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<AnalyticsResponse>({
     queryKey: ['audits', 'analytics'],
     queryFn: async () => {
       const [dashboard, findings, trends] = await Promise.all([
@@ -88,8 +88,8 @@ export default function AuditAnalytics() {
         avgRemediationDays: findingsData.avgRemediationDays ?? 0,
         findingsBySeverity: findingsData.bySeverity ?? [],
         auditCreationTrend: trendsData.audits ?? [],
-        byFramework: [],
-        byAuditType: [],
+        byFramework: dashboardData.byFramework ?? [],
+        byAuditType: dashboardData.byAuditType ?? [],
       };
     },
     staleTime: 30_000,
@@ -113,6 +113,19 @@ export default function AuditAnalytics() {
   const byAuditType = useMemo(() => data?.byAuditType ?? [], [data?.byAuditType]);
   const frameworkMax = useMemo(() => maxValue(byFramework.map((b) => b.count ?? 0)), [byFramework]);
   const typeMax = useMemo(() => maxValue(byAuditType.map((b) => b.count ?? 0)), [byAuditType]);
+
+  if (isError) {
+    return (
+      <EmptyState
+        title="Could not load audit analytics"
+        action={
+          <button type="button" onClick={() => refetch()}>
+            Retry
+          </button>
+        }
+      />
+    );
+  }
 
   if (isLoading) {
     return (

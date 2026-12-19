@@ -64,22 +64,23 @@ export class CalendarService {
     workspaceId?: string
   ): Promise<CalendarEventListResponseDto> {
     const where: Prisma.CalendarEventWhereInput = { organizationId };
-    const startDateFilter: { gte?: Date; lte?: Date } = {};
 
     if (workspaceId) {
       where.OR = [{ workspaceId }, { workspaceId: null }];
     }
 
     if (filters.startDate) {
-      startDateFilter.gte = new Date(filters.startDate);
+      const from = new Date(filters.startDate);
+      // A single-day event has no end. Keep the workspace OR independent.
+      where.AND = [
+        {
+          OR: [{ endDate: { gte: from } }, { endDate: null, startDate: { gte: from } }],
+        },
+      ];
     }
 
     if (filters.endDate) {
-      startDateFilter.lte = new Date(filters.endDate);
-    }
-
-    if (startDateFilter.gte || startDateFilter.lte) {
-      where.startDate = startDateFilter;
+      where.startDate = { lte: new Date(filters.endDate) };
     }
 
     if (filters.eventType) {
@@ -100,7 +101,7 @@ export class CalendarService {
       orderBy: { startDate: 'asc' },
     });
 
-    let allEvents = customEvents.map((e) => this.toResponseDto(e));
+    const allEvents = customEvents.map((e) => this.toResponseDto(e));
 
     // Include automated events if requested
     if (filters.includeAutomated !== false) {
@@ -110,7 +111,14 @@ export class CalendarService {
         filters.endDate ? new Date(filters.endDate) : undefined,
         workspaceId
       );
-      allEvents = [...allEvents, ...automatedEvents];
+      allEvents.push(
+        ...automatedEvents.filter(
+          (event) =>
+            (!filters.eventType || event.eventType === filters.eventType) &&
+            (!filters.status || event.status === filters.status) &&
+            (!filters.assigneeId || event.assigneeId === filters.assigneeId)
+        )
+      );
     }
 
     // Sort by start date
@@ -129,7 +137,7 @@ export class CalendarService {
     organizationId: string,
     startDate?: Date,
     endDate?: Date,
-    _workspaceId?: string
+    workspaceId?: string
   ): Promise<CalendarEventResponseDto[]> {
     const events: CalendarEventResponseDto[] = [];
     const now = new Date();
@@ -180,7 +188,9 @@ export class CalendarService {
     const audits = await this.prisma.audit.findMany({
       where: {
         organizationId,
+        ...(workspaceId && { AND: [{ OR: [{ workspaceId }, { workspaceId: null }] }] }),
         OR: [
+          { plannedStartDate: { lt: rangeStart }, plannedEndDate: { gt: rangeEnd } },
           {
             plannedStartDate: {
               gte: rangeStart,
@@ -207,12 +217,13 @@ export class CalendarService {
     });
 
     for (const audit of audits) {
-      if (audit.plannedStartDate) {
+      const startDate = audit.plannedStartDate ?? audit.plannedEndDate;
+      if (startDate) {
         events.push({
           id: `audit-${audit.id}`,
           title: `Audit: ${audit.name}`,
           eventType: 'audit',
-          startDate: audit.plannedStartDate,
+          startDate,
           endDate: audit.plannedEndDate || undefined,
           allDay: true,
           isRecurring: false,
@@ -513,6 +524,8 @@ export class CalendarService {
       lines.push(`DTSTAMP:${this.formatIcalDate(new Date())}`);
 
       if (event.allDay) {
+        // iCalendar DTEND is exclusive, whereas the UI and database use inclusive days.
+        if (event.endDate) endDate.setUTCDate(endDate.getUTCDate() + 1);
         lines.push(`DTSTART;VALUE=DATE:${this.formatIcalDateOnly(startDate)}`);
         lines.push(`DTEND;VALUE=DATE:${this.formatIcalDateOnly(endDate)}`);
       } else {

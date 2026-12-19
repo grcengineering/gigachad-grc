@@ -119,6 +119,7 @@ export class PoliciesController {
       user.organizationId
     );
     res.set({
+      'Cache-Control': 'private, no-store',
       'Content-Type': mimetype,
       'Content-Disposition': `inline; filename="${sanitizeFilename(filename)}"`,
     });

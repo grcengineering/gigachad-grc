@@ -1,6 +1,8 @@
 import { useNavigate } from 'react-router-dom';
 import { ExternalLink, Folder, User, Calendar, Tag } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { categoryLabel } from '@/lib/riskUi';
+import { dateInputValue, formatDateOnly } from '@/lib/date';
 import { Button, Badge, Drawer, type BadgeVariant } from '@/components/ui';
 
 const RISK_LEVEL_DOT: Record<string, string> = {
@@ -55,9 +57,11 @@ interface RiskDrawerProps {
   risk: RiskItem | null;
   open: boolean;
   onClose: () => void;
+  loading?: boolean;
+  failed?: boolean;
 }
 
-export function RiskDrawer({ risk, open, onClose }: RiskDrawerProps) {
+export function RiskDrawer({ risk, open, onClose, loading, failed }: RiskDrawerProps) {
   const navigate = useNavigate();
   if (!risk) return null;
 
@@ -89,7 +93,11 @@ export function RiskDrawer({ risk, open, onClose }: RiskDrawerProps) {
         </>
       }
     >
-      <div className="space-y-6">
+      {loading && <p role="status">Loading risk details…</p>}
+      {failed && (
+        <p role="alert">Unable to load this risk. Close and reopen the drawer to retry.</p>
+      )}
+      <div hidden={loading || failed} className="space-y-6 [overflow-wrap:anywhere]">
         {/* Status row */}
         <div className="flex flex-wrap items-center gap-2">
           {risk.status ? (
@@ -124,7 +132,7 @@ export function RiskDrawer({ risk, open, onClose }: RiskDrawerProps) {
           <MetaField
             icon={<Folder className="h-3.5 w-3.5" />}
             label="Category"
-            value={<span className="capitalize">{risk.category || '—'}</span>}
+            value={categoryLabel(risk.category) || '—'}
           />
           <MetaField
             icon={<Tag className="h-3.5 w-3.5" />}
@@ -150,10 +158,12 @@ export function RiskDrawer({ risk, open, onClose }: RiskDrawerProps) {
               value={
                 <span
                   className={
-                    new Date(risk.nextReviewDue) < new Date() ? 'text-red-600' : 'text-surface-800'
+                    dateInputValue(risk.nextReviewDue) < dateInputValue(new Date())
+                      ? 'text-red-600'
+                      : 'text-surface-800'
                   }
                 >
-                  {new Date(risk.nextReviewDue).toLocaleDateString()}
+                  {formatDateOnly(risk.nextReviewDue)}
                 </span>
               }
             />

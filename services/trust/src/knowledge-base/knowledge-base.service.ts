@@ -99,11 +99,11 @@ export class KnowledgeBaseService {
       try {
         const entry = await this.create(entries[i], userId);
         created.push(entry);
-      } catch (error) {
+      } catch {
         errors.push({
           index: i,
           entry: entries[i],
-          error: error.message,
+          error: 'Could not create this knowledge base entry.',
         });
       }
     }

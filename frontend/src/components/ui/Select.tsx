@@ -1,5 +1,12 @@
-import { Fragment, useState, useMemo, type ReactNode } from 'react';
-import { Combobox, Listbox, Transition } from '@headlessui/react';
+import {
+  forwardRef,
+  useId,
+  useState,
+  useMemo,
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+} from 'react';
+import { Combobox, Listbox } from '@headlessui/react';
 import { Check, ChevronDown, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
@@ -11,6 +18,10 @@ export interface SelectOption {
 }
 
 export interface SelectProps {
+  id?: string;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+  'aria-describedby'?: string;
   label?: ReactNode;
   required?: boolean;
   value: string;
@@ -33,7 +44,29 @@ const sizes = {
   lg: 'h-10 text-body',
 };
 
+// Headless UI v1 sets aria-labelledby from its own Label context, even when
+// there isn't one. Forward external label IDs at the final DOM boundary.
+type LabelReference = { labelledBy?: string };
+const SelectButton = forwardRef<
+  HTMLButtonElement,
+  ComponentPropsWithoutRef<'button'> & LabelReference
+>(({ labelledBy, ...props }, ref) => (
+  <button {...props} ref={ref} aria-labelledby={labelledBy ?? props['aria-labelledby']} />
+));
+SelectButton.displayName = 'SelectButton';
+const SearchInput = forwardRef<
+  HTMLInputElement,
+  ComponentPropsWithoutRef<'input'> & LabelReference
+>(({ labelledBy, ...props }, ref) => (
+  <input {...props} ref={ref} aria-labelledby={labelledBy ?? props['aria-labelledby']} />
+));
+SearchInput.displayName = 'SearchInput';
+
 export function Select({
+  id,
+  'aria-label': ariaLabel,
+  'aria-labelledby': labelledBy,
+  'aria-describedby': describedBy,
   label,
   required,
   value,
@@ -49,6 +82,15 @@ export function Select({
   searchable,
 }: SelectProps) {
   const [query, setQuery] = useState('');
+  const generatedId = useId();
+  const controlId = id ?? generatedId;
+  const fieldProps = {
+    id: controlId,
+    'aria-label': ariaLabel,
+    labelledBy,
+    'aria-describedby': describedBy,
+    'aria-invalid': invalid || undefined,
+  };
 
   const selectedOption = options.find((o) => o.value === value);
 
@@ -71,93 +113,113 @@ export function Select({
     fullWidth ? 'w-full' : 'w-auto',
     className
   );
+  // Keep the options outside the label: clicking an option inside a label
+  // forwards another click to the trigger and immediately reopens the menu.
   const withLabel = (control: ReactNode) =>
     label ? (
-      <label className="block space-y-1.5 text-sm font-medium text-surface-700">
-        <span>
+      <div className="space-y-1.5 text-sm font-medium text-surface-700">
+        <label htmlFor={controlId} className="block">
           {label}
-          {required && <span className="ml-1 text-red-600">*</span>}
-        </span>
+          {required && (
+            <span aria-hidden="true" className="ml-1 text-red-600">
+              *
+            </span>
+          )}
+        </label>
         {control}
-      </label>
+      </div>
     ) : (
       control
     );
 
   if (searchable) {
     return withLabel(
-      <Combobox value={value} onChange={(v) => onChange(v ?? '')} disabled={disabled}>
+      <Combobox
+        value={value}
+        onChange={(v) => {
+          setQuery('');
+          onChange(v ?? '');
+        }}
+        disabled={disabled}
+      >
         <div className={cn('relative', !fullWidth && 'inline-block')}>
           <div className={cn(triggerBase, 'flex items-center')}>
             <Combobox.Input
+              as={SearchInput}
+              {...fieldProps}
+              aria-required={required}
               className="w-full bg-transparent border-0 p-0 text-body text-surface-900 placeholder:text-surface-600 focus:outline-none focus:ring-0 dark:text-surface-100 dark:placeholder:text-surface-500"
               displayValue={(v: string) => options.find((o) => o.value === v)?.label ?? ''}
               onChange={(e) => setQuery(e.target.value)}
+              onBlur={(event) => {
+                if (!event.relatedTarget?.closest('[role="option"]')) setQuery('');
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setQuery('');
+              }}
               placeholder={placeholder}
             />
-            <Combobox.Button className="absolute inset-y-0 right-0 flex items-center pr-2">
+            <Combobox.Button
+              aria-label="Toggle options"
+              className="absolute inset-y-0 right-0 flex items-center pr-2"
+            >
               <ChevronDown className="h-4 w-4 text-surface-500 dark:text-surface-400" />
             </Combobox.Button>
           </div>
-          {clearable && value && (
+          {clearable && value && !disabled && (
             <button
               type="button"
-              onClick={() => onChange('')}
+              onClick={() => {
+                setQuery('');
+                onChange('');
+              }}
               className="absolute inset-y-0 right-7 z-10 flex items-center text-surface-500 hover:text-surface-700 dark:text-surface-400 dark:hover:text-surface-200"
               aria-label="Clear selection"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
-          <Transition
-            as={Fragment}
-            leave="transition ease-in duration-100"
-            leaveFrom="opacity-100"
-            leaveTo="opacity-0"
-            afterLeave={() => setQuery('')}
-          >
-            <Combobox.Options className="absolute z-50 mt-1 max-h-72 min-w-full w-max max-w-sm overflow-auto rounded-md border border-surface-300 bg-white py-1 shadow-xl ring-1 ring-black/5 focus:outline-none dark:bg-surface-900 dark:border-surface-700 dark:ring-white/5">
-              {filteredOptions.length === 0 ? (
-                <div className="px-3 py-2 text-small text-surface-500 dark:text-surface-400">
-                  No results
-                </div>
-              ) : (
-                filteredOptions.map((opt) => (
-                  <Combobox.Option
-                    key={opt.value}
-                    value={opt.value}
-                    disabled={opt.disabled}
-                    className={({ active, selected }) =>
-                      cn(
-                        'relative cursor-pointer select-none px-3 py-1.5 text-body',
-                        active && 'bg-surface-100 dark:bg-surface-800',
-                        selected
-                          ? 'text-brand-700 dark:text-brand-300'
-                          : 'text-surface-900 dark:text-surface-100',
-                        opt.disabled && 'opacity-50 cursor-not-allowed'
-                      )
-                    }
-                  >
-                    {({ selected }) => (
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate">{opt.label}</div>
-                          {opt.description && (
-                            <div className="text-xs text-surface-500 dark:text-surface-400 truncate">
-                              {opt.description}
-                            </div>
-                          )}
-                        </div>
-                        {selected && (
-                          <Check className="h-4 w-4 shrink-0 text-brand-700 dark:text-brand-300 mt-0.5" />
+          <Combobox.Options className="absolute z-50 mt-1 max-h-72 min-w-full w-max max-w-sm overflow-auto rounded-md border border-surface-300 bg-white py-1 shadow-xl ring-1 ring-black/5 focus:outline-none dark:bg-surface-900 dark:border-surface-700 dark:ring-white/5">
+            {filteredOptions.length === 0 ? (
+              <div className="px-3 py-2 text-small text-surface-500 dark:text-surface-400">
+                No results
+              </div>
+            ) : (
+              filteredOptions.map((opt) => (
+                <Combobox.Option
+                  key={opt.value}
+                  value={opt.value}
+                  disabled={opt.disabled}
+                  className={({ active, selected }) =>
+                    cn(
+                      'relative cursor-pointer select-none px-3 py-1.5 text-body',
+                      active && 'bg-surface-100 dark:bg-surface-800',
+                      selected
+                        ? 'text-brand-700 dark:text-brand-300'
+                        : 'text-surface-900 dark:text-surface-100',
+                      opt.disabled && 'opacity-50 cursor-not-allowed'
+                    )
+                  }
+                >
+                  {({ selected }) => (
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate">{opt.label}</div>
+                        {opt.description && (
+                          <div className="text-xs text-surface-500 dark:text-surface-400 truncate">
+                            {opt.description}
+                          </div>
                         )}
                       </div>
-                    )}
-                  </Combobox.Option>
-                ))
-              )}
-            </Combobox.Options>
-          </Transition>
+                      {selected && (
+                        <Check className="h-4 w-4 shrink-0 text-brand-700 dark:text-brand-300 mt-0.5" />
+                      )}
+                    </div>
+                  )}
+                </Combobox.Option>
+              ))
+            )}
+          </Combobox.Options>
         </div>
       </Combobox>
     );
@@ -166,7 +228,7 @@ export function Select({
   return withLabel(
     <Listbox value={value} onChange={onChange} disabled={disabled}>
       <div className={cn('relative', !fullWidth && 'inline-block')}>
-        <Listbox.Button className={triggerBase}>
+        <Listbox.Button as={SelectButton} type="button" {...fieldProps} className={triggerBase}>
           <span
             className={cn(
               'block truncate',
@@ -192,48 +254,41 @@ export function Select({
             <X className="h-3.5 w-3.5" />
           </button>
         )}
-        <Transition
-          as={Fragment}
-          leave="transition ease-in duration-100"
-          leaveFrom="opacity-100"
-          leaveTo="opacity-0"
-        >
-          <Listbox.Options className="absolute z-50 mt-1 max-h-72 min-w-full w-max max-w-sm overflow-auto rounded-md border border-surface-300 bg-white py-1 shadow-xl ring-1 ring-black/5 focus:outline-none dark:bg-surface-900 dark:border-surface-700 dark:ring-white/5">
-            {options.map((opt) => (
-              <Listbox.Option
-                key={opt.value}
-                value={opt.value}
-                disabled={opt.disabled}
-                className={({ active, selected }) =>
-                  cn(
-                    'relative cursor-pointer select-none px-3 py-1.5 text-body',
-                    active && 'bg-surface-100 dark:bg-surface-800',
-                    selected
-                      ? 'text-brand-700 dark:text-brand-300'
-                      : 'text-surface-900 dark:text-surface-100',
-                    opt.disabled && 'opacity-50 cursor-not-allowed'
-                  )
-                }
-              >
-                {({ selected }) => (
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate">{opt.label}</div>
-                      {opt.description && (
-                        <div className="text-xs text-surface-500 dark:text-surface-400 truncate">
-                          {opt.description}
-                        </div>
-                      )}
-                    </div>
-                    {selected && (
-                      <Check className="h-4 w-4 shrink-0 text-brand-700 dark:text-brand-300 mt-0.5" />
+        <Listbox.Options className="absolute z-50 mt-1 max-h-72 min-w-full w-max max-w-sm overflow-auto rounded-md border border-surface-300 bg-white py-1 shadow-xl ring-1 ring-black/5 focus:outline-none dark:bg-surface-900 dark:border-surface-700 dark:ring-white/5">
+          {options.map((opt) => (
+            <Listbox.Option
+              key={opt.value}
+              value={opt.value}
+              disabled={opt.disabled}
+              className={({ active, selected }) =>
+                cn(
+                  'relative cursor-pointer select-none px-3 py-1.5 text-body',
+                  active && 'bg-surface-100 dark:bg-surface-800',
+                  selected
+                    ? 'text-brand-700 dark:text-brand-300'
+                    : 'text-surface-900 dark:text-surface-100',
+                  opt.disabled && 'opacity-50 cursor-not-allowed'
+                )
+              }
+            >
+              {({ selected }) => (
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate">{opt.label}</div>
+                    {opt.description && (
+                      <div className="text-xs text-surface-500 dark:text-surface-400 truncate">
+                        {opt.description}
+                      </div>
                     )}
                   </div>
-                )}
-              </Listbox.Option>
-            ))}
-          </Listbox.Options>
-        </Transition>
+                  {selected && (
+                    <Check className="h-4 w-4 shrink-0 text-brand-700 dark:text-brand-300 mt-0.5" />
+                  )}
+                </div>
+              )}
+            </Listbox.Option>
+          ))}
+        </Listbox.Options>
       </div>
     </Listbox>
   );

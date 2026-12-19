@@ -33,11 +33,38 @@ function renderPage() {
 
 describe('RiskReports', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     vi.mocked(api.get).mockResolvedValue({ data: { risks: [] } });
     vi.mocked(api.post).mockResolvedValue({
       data: new Blob(['pdf'], { type: 'application/pdf' }),
       headers: { 'content-disposition': 'attachment; filename="risk-register.pdf"' },
     });
+  });
+
+  it('keeps exact historical dates in trend requests, including equal-length periods', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [] });
+    renderPage();
+    const template = screen.getByRole('button', { name: 'Risk Trend Analysis' });
+    fireEvent.click(template);
+    const start = screen.getByLabelText('Start Date');
+    const end = screen.getByLabelText('End Date');
+    for (const year of ['2021', '2020']) {
+      fireEvent.change(start, { target: { value: `${year}-04-01` } });
+      fireEvent.change(end, { target: { value: `${year}-04-30` } });
+      await waitFor(() =>
+        expect(api.get).toHaveBeenCalledWith('/api/risks/trend', {
+          params: expect.objectContaining({
+            periodStart: `${year}-04-01`,
+            periodEnd: `${year}-04-30`,
+          }),
+        })
+      );
+    }
+    expect(await screen.findByText('No trend activity')).toBeVisible();
+    fireEvent.change(start, { target: { value: '2020-05-01' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('End date must be on or after');
+    expect(screen.getByRole('button', { name: 'Export Report' })).toBeDisabled();
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   it('exports through the authenticated reports API', async () => {

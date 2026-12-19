@@ -27,6 +27,11 @@ const TABS = [
   { id: 'appearance', label: 'Appearance', icon: PaintBrushIcon },
 ];
 
+const primaryLink =
+  'inline-flex items-center rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 focus-visible:ring-2 focus-visible:ring-brand-500';
+const secondaryLink =
+  'inline-flex items-center gap-2 rounded-md border border-surface-400 px-4 py-2 text-sm font-medium text-surface-900 hover:bg-surface-100 focus-visible:ring-2 focus-visible:ring-brand-500';
+
 function useOrganizationProfile() {
   return useQuery({
     queryKey: ['organization-profile'],
@@ -49,10 +54,11 @@ export default function Settings() {
       <div className="flex flex-col lg:flex-row gap-6">
         {/* Tabs */}
         <div className="lg:w-64 flex-shrink-0">
-          <nav className="card p-2 space-y-1">
+          <nav aria-label="Settings sections" className="card p-2 space-y-1">
             {TABS.filter((tab) => tab.id !== 'scim' || user?.role === 'admin').map((tab) => (
               <button
                 key={tab.id}
+                aria-current={activeTab === tab.id ? 'true' : undefined}
                 onClick={() => setActiveTab(tab.id)}
                 className={clsx(
                   'w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
@@ -99,40 +105,24 @@ function ProfileSettings({ user }: { user: any }) {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div>
-          <label className="label">Full Name</label>
-          <Input value={user?.name || ''} disabled className="mt-1 opacity-50" />
-        </div>
-        <div>
-          <label className="label">Email</label>
-          <Input
-            type="email"
-            defaultValue={user?.email || ''}
-            disabled
-            className="mt-1 opacity-50"
-          />
-        </div>
-        <div>
-          <label className="label">Role</label>
-          <Input
-            value={user?.role?.replace('_', ' ') || 'Viewer'}
-            disabled
-            className="mt-1 opacity-50 capitalize"
-          />
-        </div>
-        <div>
-          <label className="label">Organization</label>
-          <Input
-            value={isOrganizationLoading ? 'Loading…' : organization?.name || 'Organization'}
-            disabled
-            className="mt-1 opacity-50"
-          />
-        </div>
+        <Input label="Full Name" value={user?.name || ''} disabled />
+        <Input label="Email" type="email" value={user?.email || ''} disabled />
+        <Input
+          label="Role"
+          value={user?.role?.replace('_', ' ') || 'Viewer'}
+          disabled
+          className="capitalize"
+        />
+        <Input
+          label="Organization"
+          value={isOrganizationLoading ? 'Loading…' : organization?.name || 'Organization'}
+          disabled
+        />
       </div>
 
       <div className="flex justify-end pt-4 border-t border-surface-200">
-        <Link to="/account">
-          <Button>Manage Account</Button>
+        <Link to="/account" className={primaryLink}>
+          Manage Account
         </Link>
       </div>
     </div>
@@ -197,24 +187,30 @@ function OrganizationSettings() {
 
       <div className="space-y-4">
         <div>
-          <label className="label">Organization Name</label>
-          <Input value={orgName} onChange={(e) => setOrgName(e.target.value)} className="mt-1" />
+          <Input
+            label="Organization Name"
+            value={orgName}
+            onChange={(e) => setOrgName(e.target.value)}
+          />
         </div>
         <div>
-          <label className="label">Description</label>
+          <label className="label" htmlFor="organization-description">
+            Description
+          </label>
           <Textarea
+            id="organization-description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             className="mt-1"
             rows={3}
           />
         </div>
-        <div>
-          <label className="label">Timezone</label>
-          <div className="mt-1">
-            <Select value={timezone} onChange={setTimezone} options={TIMEZONE_OPTIONS} />
-          </div>
-        </div>
+        <Select
+          label="Timezone"
+          value={timezone}
+          onChange={setTimezone}
+          options={TIMEZONE_OPTIONS}
+        />
       </div>
 
       <div className="flex justify-end pt-4 border-t border-surface-200">
@@ -237,8 +233,8 @@ function NotificationSettings() {
       <p className="text-sm text-surface-600">
         Configure persisted in-app and email preferences on the dedicated notifications page.
       </p>
-      <Link to="/settings/notifications">
-        <Button>Open Notification Settings</Button>
+      <Link to="/settings/notifications" className={primaryLink}>
+        Open Notification Settings
       </Link>
     </div>
   );
@@ -252,8 +248,8 @@ function SecuritySettings() {
         Manage password changes, two-factor authentication, and persisted sessions from your
         account.
       </p>
-      <Link to="/account">
-        <Button variant="secondary">Open Account Security</Button>
+      <Link to="/account" className={secondaryLink}>
+        Open Account Security
       </Link>
     </div>
   );
@@ -270,10 +266,9 @@ function ApiSettings() {
       <p className="text-sm text-surface-600">
         Create, scope, rotate, and revoke persisted API keys from your account settings.
       </p>
-      <Link to="/account">
-        <Button variant="secondary" leftIcon={<KeyIcon className="w-4 h-4" />}>
-          Manage API Keys
-        </Button>
+      <Link to="/account" className={secondaryLink}>
+        <KeyIcon className="w-4 h-4" />
+        Manage API Keys
       </Link>
     </div>
   );
@@ -319,23 +314,21 @@ function AppearanceSettings() {
 
       <div className="space-y-4">
         <div>
-          <label className="label">Theme</label>
-          <div className="mt-1">
-            <Select
-              value={theme}
-              onChange={(value) => setTheme(value as Theme)}
-              options={THEME_OPTIONS}
-            />
-          </div>
+          <Select
+            label="Theme"
+            value={theme}
+            onChange={(value) => setTheme(value as Theme)}
+            options={THEME_OPTIONS}
+          />
           <p className="mt-1 text-xs text-surface-500">Theme changes apply immediately.</p>
         </div>
 
-        <div>
-          <label className="label">Date Format</label>
-          <div className="mt-1">
-            <Select value={dateFormat} onChange={setDateFormat} options={DATE_FORMAT_OPTIONS} />
-          </div>
-        </div>
+        <Select
+          label="Date Format"
+          value={dateFormat}
+          onChange={setDateFormat}
+          options={DATE_FORMAT_OPTIONS}
+        />
       </div>
 
       <div className="flex justify-end pt-4 border-t border-surface-200">

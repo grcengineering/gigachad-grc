@@ -2,6 +2,8 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Edit2, Calendar, User, FileText, ListChecks } from 'lucide-react';
 import api from '@/lib/api';
+import { formatDateOnly } from '@/lib/date';
+import BCDRDeleteButton from './BCDRDeleteButton';
 import {
   Badge,
   Button,
@@ -53,7 +55,10 @@ interface DRTestDetailData {
   plan_title?: string;
   plan_id?: string;
   objectives?: string;
+  test_objectives?: string;
+  success_criteria?: string;
   scope?: string;
+  scope_description?: string;
   lessons_learned?: string;
   procedures?: string;
   notes?: string;
@@ -106,11 +111,6 @@ function humanize(s: string | null | undefined): string {
   return s.replace(/_/g, ' ');
 }
 
-function formatDate(d?: string | null): string {
-  if (!d) return '—';
-  return new Date(d).toLocaleDateString();
-}
-
 function MetaCell({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div>
@@ -125,7 +125,7 @@ export default function DRTestDetail() {
   const navigate = useNavigate();
 
   const { data: test, isLoading } = useQuery<DRTestDetailData>({
-    queryKey: ['dr-test', id],
+    queryKey: ['bcdr', 'dr-test', id],
     queryFn: async () => {
       const res = await api.get(`/api/bcdr/tests/${id}`);
       return res.data;
@@ -163,24 +163,32 @@ export default function DRTestDetail() {
 
   const findings = test.findings ?? [];
   const participants = test.participants ?? [];
+  const objectives = test.test_objectives ?? test.objectives;
+  const scope = test.scope_description ?? test.scope;
 
   const objectivesTab = (
     <div className="space-y-4">
       <Card>
         <CardBody>
           <h3 className="text-h3 text-surface-900 mb-2">Objectives</h3>
-          {test.objectives ? (
-            <p className="text-body text-surface-800 whitespace-pre-wrap">{test.objectives}</p>
+          {objectives ? (
+            <p className="text-body text-surface-800 whitespace-pre-wrap">{objectives}</p>
           ) : (
             <p className="text-small text-surface-500">No objectives recorded.</p>
+          )}
+          {test.success_criteria && (
+            <>
+              <h3 className="text-h3 text-surface-900 mt-4 mb-2">Success Criteria</h3>
+              <p className="whitespace-pre-wrap">{test.success_criteria}</p>
+            </>
           )}
         </CardBody>
       </Card>
       <Card>
         <CardBody>
           <h3 className="text-h3 text-surface-900 mb-2">Scope</h3>
-          {test.scope ? (
-            <p className="text-body text-surface-800 whitespace-pre-wrap">{test.scope}</p>
+          {scope ? (
+            <p className="text-body text-surface-800 whitespace-pre-wrap">{scope}</p>
           ) : (
             <p className="text-small text-surface-500">No scope recorded.</p>
           )}
@@ -250,7 +258,7 @@ export default function DRTestDetail() {
                     {f.remediation_due_date && (
                       <span className="inline-flex items-center gap-1">
                         <Calendar className="h-3.5 w-3.5" />
-                        Due {formatDate(f.remediation_due_date)}
+                        Due {formatDateOnly(f.remediation_due_date)}
                       </span>
                     )}
                   </div>
@@ -367,14 +375,19 @@ export default function DRTestDetail() {
         }
         description={typeLabel}
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<Edit2 className="h-4 w-4" />}
-            onClick={() => navigate(`/bcdr/tests/${test.id}/edit`)}
-          >
-            Edit
-          </Button>
+          <>
+            {test.status === 'planned' && (
+              <BCDRDeleteButton kind="tests" id={test.id} name={test.name} />
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Edit2 className="h-4 w-4" />}
+              onClick={() => navigate(`/bcdr/tests/${test.id}/edit`)}
+            >
+              Edit
+            </Button>
+          </>
         }
       />
 
@@ -384,14 +397,21 @@ export default function DRTestDetail() {
             <MetaCell
               label="Plan"
               value={
-                test.plan_title ? (
+                test.plan_id && test.plan_title ? (
+                  <Link
+                    className="text-brand-700 hover:underline"
+                    to={`/bcdr/plans/${test.plan_id}`}
+                  >
+                    {test.plan_title}
+                  </Link>
+                ) : test.plan_title ? (
                   <span className="text-surface-900">{test.plan_title}</span>
                 ) : (
                   <span className="text-surface-500">—</span>
                 )
               }
             />
-            <MetaCell label="Scheduled" value={formatDate(test.scheduled_date)} />
+            <MetaCell label="Scheduled" value={formatDateOnly(test.scheduled_date)} />
             <MetaCell
               label="Result"
               value={
@@ -417,6 +437,7 @@ export default function DRTestDetail() {
       </Card>
 
       <Tabs
+        className="flex-wrap"
         tabs={[
           { label: 'Objectives', content: objectivesTab },
           { label: 'Procedures', content: proceduresTab },

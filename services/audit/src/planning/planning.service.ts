@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditPlanEntry } from '@prisma/client';
 
@@ -120,12 +120,12 @@ export class PlanningService {
 
     // Group by year and quarter
     const calendar: Record<number, Record<number, typeof entries>> = {};
-    
+
     for (let year = startYear; year <= endYear; year++) {
       calendar[year] = { 1: [], 2: [], 3: [], 4: [] };
     }
 
-    entries.forEach(entry => {
+    entries.forEach((entry) => {
       const quarter = entry.quarter || 1;
       if (calendar[entry.year]) {
         calendar[entry.year][quarter].push(entry);
@@ -133,6 +133,85 @@ export class PlanningService {
     });
 
     return calendar;
+  }
+
+  async getEvents(organizationId: string, month: string) {
+    if (typeof month !== 'string' || !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)) {
+      throw new BadRequestException('Month must be YYYY-MM.');
+    }
+    const [year, monthNumber] = month.split('-').map(Number);
+    const from = new Date(Date.UTC(year, monthNumber - 1, 1));
+    const until = new Date(Date.UTC(year, monthNumber, 1));
+    const inMonth = { gte: from, lt: until };
+    const activeAudit = { organizationId, deletedAt: null };
+    const [audits, requests, findings, plans] = await Promise.all([
+      this.prisma.audit.findMany({
+        where: {
+          ...activeAudit,
+          OR: [
+            { plannedStartDate: inMonth },
+            { plannedEndDate: inMonth },
+            { plannedStartDate: { lt: from }, plannedEndDate: { gte: until } },
+          ],
+        },
+        select: { id: true, name: true, plannedStartDate: true, plannedEndDate: true },
+      }),
+      this.prisma.auditRequest.findMany({
+        where: { organizationId, deletedAt: null, audit: activeAudit, dueDate: inMonth },
+        select: { id: true, title: true, auditId: true, dueDate: true },
+      }),
+      this.prisma.auditFinding.findMany({
+        where: { organizationId, audit: activeAudit, targetDate: inMonth },
+        select: { id: true, title: true, auditId: true, targetDate: true },
+      }),
+      // A plan specifies a quarter, not an exact date. Show it once at the quarter boundary.
+      (monthNumber - 1) % 3 === 0
+        ? this.prisma.auditPlanEntry.findMany({
+            where: {
+              organizationId,
+              year,
+              OR: [
+                { quarter: Math.ceil(monthNumber / 3) },
+                ...(monthNumber === 1 ? [{ quarter: null }] : []),
+              ],
+            },
+            select: { id: true, auditName: true, linkedAuditId: true, framework: true },
+          })
+        : [],
+    ]);
+    return [
+      ...audits.map((audit) => ({
+        id: `audit-${audit.id}`,
+        title: audit.name,
+        eventType: 'audit',
+        auditId: audit.id,
+        startDate: audit.plannedStartDate ?? audit.plannedEndDate,
+        endDate: audit.plannedEndDate,
+      })),
+      ...requests.map((request) => ({
+        id: `request-${request.id}`,
+        title: request.title,
+        eventType: 'request_due',
+        requestId: request.id,
+        auditId: request.auditId,
+        startDate: request.dueDate,
+      })),
+      ...findings.map((finding) => ({
+        id: `finding-${finding.id}`,
+        title: finding.title,
+        eventType: 'finding_due',
+        auditId: finding.auditId,
+        startDate: finding.targetDate,
+      })),
+      ...plans.map((plan) => ({
+        id: `plan-${plan.id}`,
+        title: plan.auditName,
+        eventType: 'milestone',
+        auditId: plan.linkedAuditId,
+        startDate: from,
+        description: plan.framework,
+      })),
+    ];
   }
 
   async getCapacityAnalysis(organizationId: string, year: number) {
@@ -144,7 +223,7 @@ export class PlanningService {
     let totalHours = 0;
     let totalBudget = 0;
 
-    entries.forEach(entry => {
+    entries.forEach((entry) => {
       const quarter = entry.quarter || 1;
       byQuarter[quarter as 1 | 2 | 3 | 4] += entry.estimatedHours || 0;
       totalHours += entry.estimatedHours || 0;
@@ -165,7 +244,7 @@ export class PlanningService {
 
   private groupBy(items: AuditPlanEntry[], key: keyof AuditPlanEntry): Record<string, number> {
     const result: Record<string, number> = {};
-    items.forEach(item => {
+    items.forEach((item) => {
       const value = String(item[key] || 'unspecified');
       result[value] = (result[value] || 0) + 1;
     });
@@ -205,4 +284,3 @@ export class PlanningService {
     return audit;
   }
 }
-

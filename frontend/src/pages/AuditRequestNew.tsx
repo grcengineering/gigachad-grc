@@ -1,9 +1,10 @@
 import { type FormEvent, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
+import { invalidateAudits } from '@/lib/audits';
 import { Button, Input, PageHeader, Select, Textarea } from '@/components/ui';
 
 interface Audit {
@@ -30,6 +31,7 @@ const PRIORITY_OPTIONS = [
 
 export default function AuditRequestNew() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [form, setForm] = useState({
     auditId: '',
     title: '',
@@ -53,11 +55,14 @@ export default function AuditRequestNew() {
       (
         await api.post('/api/audit-requests', {
           ...form,
+          title: form.title.trim(),
+          description: form.description.trim(),
           dueDate: form.dueDate || undefined,
           requirementRef: form.requirementRef || undefined,
         })
       ).data,
-    onSuccess: (request) => {
+    onSuccess: async (request) => {
+      await invalidateAudits(queryClient);
       toast.success('Audit request created');
       navigate(`/audit-requests/${request.id}`);
     },
@@ -70,6 +75,11 @@ export default function AuditRequestNew() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (create.isPending) return;
+    if (!form.auditId || !form.title.trim() || !form.description.trim()) {
+      toast.error('Select an audit and enter a title and description.');
+      return;
+    }
     create.mutate();
   };
 
@@ -98,7 +108,15 @@ export default function AuditRequestNew() {
           placeholder={audits.isLoading ? 'Loading audits…' : 'Select an audit'}
           required
         />
-        {!audits.isLoading && !audits.data?.length && (
+        {audits.isError && (
+          <p role="alert">
+            Could not load audits.{' '}
+            <button type="button" onClick={() => audits.refetch()}>
+              Retry
+            </button>
+          </p>
+        )}
+        {!audits.isLoading && !audits.isError && !audits.data?.length && (
           <p className="text-sm text-amber-700">
             Create an audit before adding requests. <Link to="/audits/new">Create audit</Link>
           </p>

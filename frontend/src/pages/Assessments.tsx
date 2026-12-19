@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Plus, FileCheck } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { vendorAssessmentsApi } from '@/lib/api';
+import { formatDateOnly } from '@/lib/date';
 import {
   Button,
   Badge,
@@ -103,9 +104,7 @@ export default function Assessments() {
       header: 'Due Date',
       mobileLabel: 'Due Date',
       cell: ({ row }) => (
-        <span className="text-surface-700">
-          {row.original.dueDate ? new Date(row.original.dueDate).toLocaleDateString() : '—'}
-        </span>
+        <span className="text-surface-700">{formatDateOnly(row.original.dueDate)}</span>
       ),
     },
   ];

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Files } from 'lucide-react';
 import { contractsApi } from '@/lib/api';
+import { formatDateOnly } from '@/lib/date';
 import {
   Button,
   Badge,
@@ -101,9 +102,7 @@ export default function Contracts() {
       header: 'End Date',
       mobileLabel: 'End Date',
       cell: ({ row }) => (
-        <span className="text-surface-700">
-          {new Date(row.original.endDate).toLocaleDateString()}
-        </span>
+        <span className="text-surface-700">{formatDateOnly(row.original.endDate)}</span>
       ),
     },
     {

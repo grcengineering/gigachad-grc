@@ -11,7 +11,6 @@ import {
 import api from '@/lib/api';
 import {
   Badge,
-  Button,
   Card,
   CardBody,
   CardHeader,
@@ -85,12 +84,18 @@ export default function AwarenessTraining() {
         title="Awareness & Training"
         description="Live security training and phishing simulation activity."
         actions={
-          <div className="flex gap-2">
-            <Link to="/people/training">
-              <Button variant="outline">My training</Button>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              to="/people/training"
+              className="rounded-md border border-surface-400 px-4 py-2 text-sm font-medium text-surface-900 hover:bg-surface-100 focus-visible:ring-2 focus-visible:ring-brand-500"
+            >
+              My training
             </Link>
-            <Link to="/settings/training">
-              <Button>Manage campaigns</Button>
+            <Link
+              to="/settings/training"
+              className="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 focus-visible:ring-2 focus-visible:ring-brand-500"
+            >
+              Manage campaigns
             </Link>
           </div>
         }

@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, ConflictException, Logger, Inject } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { serializeQueryResult } from './serialize-query-result';
 import { AuditService } from '../audit/audit.service';
@@ -74,6 +75,13 @@ export class BCDRPlansService {
 
     // Use parameterized queries to prevent SQL injection
     const searchPattern = search ? `%${search}%` : null;
+    const where = Prisma.sql`
+      WHERE bp.organization_id = ${organizationId}
+        AND bp.deleted_at IS NULL
+        ${searchPattern ? Prisma.sql`AND (bp.title ILIKE ${searchPattern} OR bp.plan_id ILIKE ${searchPattern})` : Prisma.empty}
+        ${planType ? Prisma.sql`AND bp.plan_type = ${planType}::bcdr.plan_type` : Prisma.empty}
+        ${status ? Prisma.sql`AND bp.status = ${status}::bcdr.plan_status` : Prisma.empty}
+    `;
 
     const [plans, total] = await Promise.all([
       this.prisma.$queryRaw<BCDRPlanRecord[]>`
@@ -82,19 +90,14 @@ export class BCDRPlansService {
                (SELECT COUNT(*) FROM bcdr.plan_controls WHERE plan_id = bp.id) as control_count
         FROM bcdr.bcdr_plans bp
         LEFT JOIN public.users u ON bp.owner_id::text = u.id
-        WHERE bp.organization_id = ${organizationId}
-          AND bp.deleted_at IS NULL
-          AND (${searchPattern}::text IS NULL OR (bp.title ILIKE ${searchPattern} OR bp.plan_id ILIKE ${searchPattern}))
-          AND (${planType}::text IS NULL OR bp.plan_type = ${planType})
-          AND (${status}::text IS NULL OR bp.status = ${status})
+        ${where}
         ORDER BY bp.updated_at DESC
         LIMIT ${limit} OFFSET ${offset}
       `,
       this.prisma.$queryRaw<[CountRecord]>`
         SELECT COUNT(*) as count
-        FROM bcdr.bcdr_plans
-        WHERE organization_id = ${organizationId}
-          AND deleted_at IS NULL
+        FROM bcdr.bcdr_plans bp
+        ${where}
       `,
     ]);
 
@@ -152,7 +155,15 @@ export class BCDRPlansService {
       SELECT id, process_id, name, criticality_tier
       FROM bcdr.business_processes
       WHERE id = ANY(${plans[0].in_scope_processes || []}::uuid[])
+        AND organization_id = ${organizationId}
         AND deleted_at IS NULL
+    `;
+
+    const tests = await this.prisma.$queryRaw`
+      SELECT id, test_id, name, status, result, scheduled_date
+      FROM bcdr.dr_tests
+      WHERE plan_id = ${id}::uuid AND organization_id = ${organizationId} AND deleted_at IS NULL
+      ORDER BY scheduled_date DESC NULLS LAST, created_at DESC
     `;
 
     return {
@@ -160,6 +171,7 @@ export class BCDRPlansService {
       versions,
       controls,
       processes,
+      dr_tests: tests,
     };
   }
 

@@ -22,7 +22,7 @@ import {
   ApiBody,
   ApiProperty,
 } from '@nestjs/swagger';
-import { IsString, IsOptional, IsBoolean, IsNumber } from 'class-validator';
+import { IsString, IsOptional, IsBoolean, IsNumber, IsDateString } from 'class-validator';
 import { FrameworksService } from './frameworks.service';
 import { CurrentUser, Roles, RolesGuard, UserContext } from '@gigachad-grc/shared';
 import { DevAuthGuard } from '../auth/dev-auth.guard';
@@ -119,10 +119,10 @@ class UpdateRequirementOwnerDto {
   @IsOptional()
   ownerNotes?: string;
 
-  @ApiProperty({ required: false })
-  @IsString()
+  @ApiProperty({ required: false, nullable: true })
+  @IsDateString({ strict: true })
   @IsOptional()
-  dueDate?: string;
+  dueDate?: string | null;
 
   @ApiProperty({ required: false })
   @IsString()

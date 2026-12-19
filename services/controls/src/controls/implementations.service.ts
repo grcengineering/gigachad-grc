@@ -3,6 +3,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ControlImplementationStatus, Prisma } from '@prisma/client';
 import {
+  calculateNextTestDue,
+  implementationFields,
+  requireActiveOwner,
+} from './implementation-fields';
+import {
   UpdateImplementationDto,
   CreateControlTestDto,
   ImplementationFilterDto,
@@ -20,17 +25,6 @@ export class ImplementationsService {
     private prisma: PrismaService,
     private auditService: AuditService
   ) {}
-
-  private async requireOrganizationUser(userId: string | undefined, organizationId: string) {
-    if (!userId) return;
-    const user = await this.prisma.user.findFirst({
-      where: { id: userId, organizationId, status: 'active' },
-      select: { id: true },
-    });
-    if (!user) {
-      throw new NotFoundException(`User with ID ${userId} not found`);
-    }
-  }
 
   private async requireWorkspaceAccess(
     workspaceId: string | undefined,
@@ -152,7 +146,7 @@ export class ImplementationsService {
   }
 
   async update(id: string, organizationId: string, userId: string, dto: UpdateImplementationDto) {
-    await this.requireOrganizationUser(dto.ownerId, organizationId);
+    await requireActiveOwner(this.prisma, organizationId, dto.ownerId);
 
     // Get existing implementation for before/after comparison
     const existing = await this.findOne(id, organizationId);
@@ -160,16 +154,11 @@ export class ImplementationsService {
     // SECURITY: Explicit field mapping to prevent mass assignment vulnerabilities
     const updateData: Prisma.ControlImplementationUncheckedUpdateInput = {
       status: dto.status,
-      ownerId: dto.ownerId,
-      implementationNotes: dto.implementationNotes,
-      testingFrequency: dto.testingFrequency,
+      ...implementationFields(dto, existing.testingFrequency),
       dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
       updatedBy: userId,
       ...(dto.status === ControlImplementationStatus.implemented && {
         lastTestedAt: new Date(),
-      }),
-      ...(dto.testingFrequency && {
-        nextTestDue: this.calculateNextTestDue(dto.testingFrequency),
       }),
     };
 
@@ -219,7 +208,7 @@ export class ImplementationsService {
   }
 
   async bulkUpdate(organizationId: string, userId: string, dto: BulkUpdateImplementationsDto) {
-    await this.requireOrganizationUser(dto.ownerId, organizationId);
+    await requireActiveOwner(this.prisma, organizationId, dto.ownerId);
 
     const bulkUpdateData: Prisma.ControlImplementationUncheckedUpdateManyInput = {
       updatedBy: userId,
@@ -275,7 +264,7 @@ export class ImplementationsService {
     const testUpdateData: Prisma.ControlImplementationUncheckedUpdateInput = {
       lastTestedAt: new Date(),
       updatedBy: userId,
-      nextTestDue: this.calculateNextTestDue(implementation.testingFrequency),
+      nextTestDue: calculateNextTestDue(implementation.testingFrequency),
       ...(dto.result === 'pass' && { effectivenessScore: 100 }),
       ...(dto.result === 'partial' && { effectivenessScore: 50 }),
       ...(dto.result === 'fail' && { effectivenessScore: 0 }),
@@ -315,26 +304,6 @@ export class ImplementationsService {
       where: { implementationId },
       orderBy: { testedAt: 'desc' },
     });
-  }
-
-  private calculateNextTestDue(frequency: string): Date {
-    const now = new Date();
-
-    switch (frequency) {
-      case 'continuous':
-      case 'daily':
-        return new Date(now.setDate(now.getDate() + 1));
-      case 'weekly':
-        return new Date(now.setDate(now.getDate() + 7));
-      case 'monthly':
-        return new Date(now.setMonth(now.getMonth() + 1));
-      case 'quarterly':
-        return new Date(now.setMonth(now.getMonth() + 3));
-      case 'annually':
-        return new Date(now.setFullYear(now.getFullYear() + 1));
-      default:
-        return new Date(now.setMonth(now.getMonth() + 3));
-    }
   }
 
   // Initialize implementations for all controls in an org

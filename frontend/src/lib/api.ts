@@ -17,9 +17,9 @@ function getApiBearerToken(): string | null {
 
 const api = axios.create({
   baseURL: API_URL,
-  headers: {
-    'Content-Type': 'application/json',
-  },
+  // Let Axios select JSON for objects and the browser set multipart boundaries
+  // for FormData. The API expects repeated filter keys, not "type[]".
+  paramsSerializer: { indexes: null },
 });
 
 // Request interceptor to add auth token and user ID
@@ -544,7 +544,7 @@ export const vendorsApi = {
   list: () => api.get('/api/vendors'),
   get: (id: string) => api.get(`/api/vendors/${id}`),
   create: (data: any) => api.post('/api/vendors', data),
-  update: (id: string, data: any) => api.put(`/api/vendors/${id}`, data),
+  update: (id: string, data: any) => api.patch(`/api/vendors/${id}`, data),
   delete: (id: string) => api.delete(`/api/vendors/${id}`),
 };
 
@@ -562,7 +562,7 @@ export const questionnairesApi = {
   list: (params?: { status?: string }) => api.get('/api/questionnaires', { params }),
   get: (id: string) => api.get(`/api/questionnaires/${id}`),
   create: (data: any) => api.post('/api/questionnaires', data),
-  update: (id: string, data: any) => api.put(`/api/questionnaires/${id}`, data),
+  update: (id: string, data: any) => api.patch(`/api/questionnaires/${id}`, data),
   delete: (id: string) => api.delete(`/api/questionnaires/${id}`),
 };
 
@@ -635,6 +635,7 @@ export const risksApi = {
   create: (data: {
     title: string;
     description: string;
+    category?: string;
     source?: string;
     initialSeverity?: string;
     smeId?: string;
@@ -649,7 +650,7 @@ export const risksApi = {
     data: {
       treatmentPlan: string;
       treatmentNotes?: string;
-      treatmentDueDate?: string;
+      treatmentDueDate?: string | null;
       residualLikelihood?: string;
       residualImpact?: string;
     }

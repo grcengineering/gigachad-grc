@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ArrowLeftIcon, TrashIcon, PencilIcon } from '@heroicons/react/24/outline';
-import toast from 'react-hot-toast';
-import { vendorAssessmentsApi } from '@/lib/api';
-import { Button, Input, Textarea, Select } from '@/components/ui';
+import { Button, Input, Textarea } from '@/components/ui';
+import { Select, LoadError, VendorPicker } from '@/components/tprm/FormFields';
+import { useTprmRecord } from '@/components/tprm/useTprmRecord';
+import { dateInputValue, formatDateOnly } from '@/lib/date';
 
 interface Assessment {
   id: string;
@@ -12,7 +13,7 @@ interface Assessment {
   status: string;
   dueDate?: string;
   completedAt?: string;
-  overallScore?: number;
+  overallScore?: number | null;
   securityScore?: number;
   privacyScore?: number;
   complianceScore?: number;
@@ -27,23 +28,32 @@ interface Assessment {
 
 interface AssessmentFormProps {
   assessment: Assessment | null;
-  onSave: (data: Partial<Assessment>) => Promise<void>;
+  onSave: (data: Partial<Assessment>) => void;
   onCancel: () => void;
+  busy: boolean;
 }
 
-function mapAssessment(data: any): Assessment {
-  const findings =
-    data.findings && typeof data.findings === 'object' ? data.findings : { summary: data.findings };
+type AssessmentRecord = Omit<Assessment, 'findings'> & {
+  findings?:
+    | (Pick<Assessment, 'securityScore' | 'privacyScore' | 'complianceScore'> & {
+        summary?: string;
+      })
+    | string
+    | null;
+};
+
+function mapAssessment(data: AssessmentRecord): Assessment {
+  const findings = data.findings && typeof data.findings === 'object' ? data.findings : {};
   return {
     ...data,
-    findings: findings.summary || '',
+    findings: typeof data.findings === 'string' ? data.findings : findings.summary || '',
     securityScore: findings.securityScore,
     privacyScore: findings.privacyScore,
     complianceScore: findings.complianceScore,
   };
 }
 
-function toAssessmentPayload(data: Partial<Assessment>) {
+function toAssessmentPayload(data: Partial<Assessment>, previous?: AssessmentRecord) {
   const {
     securityScore,
     privacyScore,
@@ -52,28 +62,39 @@ function toAssessmentPayload(data: Partial<Assessment>) {
     assessor: _assessor,
     ...rest
   } = data;
-  const hasFindings =
-    Boolean(findings) ||
-    securityScore !== undefined ||
-    privacyScore !== undefined ||
-    complianceScore !== undefined;
+  const before = previous && mapAssessment(previous);
+  const changed =
+    (findings || '') !== (before?.findings || '') ||
+    securityScore !== before?.securityScore ||
+    privacyScore !== before?.privacyScore ||
+    complianceScore !== before?.complianceScore;
+  const original = previous?.findings;
   return {
     ...rest,
-    findings: hasFindings
-      ? { summary: findings, securityScore, privacyScore, complianceScore }
+    dueDate: data.dueDate || (previous?.dueDate ? null : undefined),
+    completedAt:
+      data.completedAt === dateInputValue(previous?.completedAt)
+        ? undefined
+        : data.completedAt || null,
+    findings: changed
+      ? {
+          ...(original && typeof original === 'object' ? original : {}),
+          summary: findings,
+          securityScore,
+          privacyScore,
+          complianceScore,
+        }
       : undefined,
   };
 }
 
-function AssessmentForm({ assessment, onSave, onCancel }: AssessmentFormProps) {
+function AssessmentForm({ assessment, onSave, onCancel, busy }: AssessmentFormProps) {
   const [formData, setFormData] = useState<Partial<Assessment>>({
     vendorId: assessment?.vendorId || '',
     assessmentType: assessment?.assessmentType || 'initial_onboarding',
     status: assessment?.status || 'pending',
-    dueDate: assessment?.dueDate ? new Date(assessment.dueDate).toISOString().split('T')[0] : '',
-    completedAt: assessment?.completedAt
-      ? new Date(assessment.completedAt).toISOString().split('T')[0]
-      : '',
+    dueDate: dateInputValue(assessment?.dueDate),
+    completedAt: dateInputValue(assessment?.completedAt),
     overallScore: assessment?.overallScore,
     securityScore: assessment?.securityScore,
     privacyScore: assessment?.privacyScore,
@@ -83,9 +104,9 @@ function AssessmentForm({ assessment, onSave, onCancel }: AssessmentFormProps) {
     assessor: assessment?.assessor || '',
   });
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    await onSave(formData);
+    if (!busy) onSave(formData);
   };
 
   return (
@@ -95,20 +116,20 @@ function AssessmentForm({ assessment, onSave, onCancel }: AssessmentFormProps) {
         <div>
           <h3 className="text-lg font-medium text-surface-900 mb-4">Basic Information</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <VendorPicker
+              value={formData.vendorId || ''}
+              onChange={(vendorId) => setFormData({ ...formData, vendorId })}
+            />
             <div>
-              <label className="block text-sm font-medium text-surface-600 mb-1">Vendor ID *</label>
-              <Input
-                type="text"
-                value={formData.vendorId}
-                onChange={(e) => setFormData({ ...formData, vendorId: e.target.value })}
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-surface-600 mb-1">
+              <label
+                htmlFor="assessmentType"
+                className="block text-sm font-medium text-surface-600 mb-1"
+              >
                 Assessment Type *
               </label>
               <Select
+                id="assessmentType"
+                required
                 value={formData.assessmentType || ''}
                 onChange={(value) => setFormData({ ...formData, assessmentType: value })}
                 options={[
@@ -121,8 +142,12 @@ function AssessmentForm({ assessment, onSave, onCancel }: AssessmentFormProps) {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-surface-600 mb-1">Status *</label>
+              <label htmlFor="status" className="block text-sm font-medium text-surface-600 mb-1">
+                Status *
+              </label>
               <Select
+                id="status"
+                required
                 value={formData.status || ''}
                 onChange={(value) => setFormData({ ...formData, status: value })}
                 options={[
@@ -140,18 +165,25 @@ function AssessmentForm({ assessment, onSave, onCancel }: AssessmentFormProps) {
           <h3 className="text-lg font-medium text-surface-900 mb-4">Schedule</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-surface-600 mb-1">Due Date</label>
+              <label htmlFor="dueDate" className="block text-sm font-medium text-surface-600 mb-1">
+                Due Date
+              </label>
               <Input
+                id="dueDate"
                 type="date"
                 value={formData.dueDate || ''}
                 onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-surface-600 mb-1">
+              <label
+                htmlFor="completedAt"
+                className="block text-sm font-medium text-surface-600 mb-1"
+              >
                 Completed Date
               </label>
               <Input
+                id="completedAt"
                 type="date"
                 value={formData.completedAt || ''}
                 onChange={(e) => setFormData({ ...formData, completedAt: e.target.value })}
@@ -165,60 +197,85 @@ function AssessmentForm({ assessment, onSave, onCancel }: AssessmentFormProps) {
           <h3 className="text-lg font-medium text-surface-900 mb-4">Assessment Scores</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-surface-600 mb-1">
+              <label
+                htmlFor="overallScore"
+                className="block text-sm font-medium text-surface-600 mb-1"
+              >
                 Overall Score (0-100)
               </label>
               <Input
+                id="overallScore"
                 type="number"
                 min="0"
                 max="100"
-                value={formData.overallScore || ''}
-                onChange={(e) =>
-                  setFormData({ ...formData, overallScore: parseInt(e.target.value) || undefined })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-surface-600 mb-1">
-                Security Score (0-100)
-              </label>
-              <Input
-                type="number"
-                min="0"
-                max="100"
-                value={formData.securityScore || ''}
-                onChange={(e) =>
-                  setFormData({ ...formData, securityScore: parseInt(e.target.value) || undefined })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-surface-600 mb-1">
-                Privacy Score (0-100)
-              </label>
-              <Input
-                type="number"
-                min="0"
-                max="100"
-                value={formData.privacyScore || ''}
-                onChange={(e) =>
-                  setFormData({ ...formData, privacyScore: parseInt(e.target.value) || undefined })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-surface-600 mb-1">
-                Compliance Score (0-100)
-              </label>
-              <Input
-                type="number"
-                min="0"
-                max="100"
-                value={formData.complianceScore || ''}
+                value={formData.overallScore ?? ''}
                 onChange={(e) =>
                   setFormData({
                     ...formData,
-                    complianceScore: parseInt(e.target.value) || undefined,
+                    overallScore: e.target.value === '' ? null : e.target.valueAsNumber,
+                  })
+                }
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="securityScore"
+                className="block text-sm font-medium text-surface-600 mb-1"
+              >
+                Security Score (0-100)
+              </label>
+              <Input
+                id="securityScore"
+                type="number"
+                min="0"
+                max="100"
+                value={formData.securityScore ?? ''}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    securityScore: e.target.value === '' ? undefined : e.target.valueAsNumber,
+                  })
+                }
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="privacyScore"
+                className="block text-sm font-medium text-surface-600 mb-1"
+              >
+                Privacy Score (0-100)
+              </label>
+              <Input
+                id="privacyScore"
+                type="number"
+                min="0"
+                max="100"
+                value={formData.privacyScore ?? ''}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    privacyScore: e.target.value === '' ? undefined : e.target.valueAsNumber,
+                  })
+                }
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="complianceScore"
+                className="block text-sm font-medium text-surface-600 mb-1"
+              >
+                Compliance Score (0-100)
+              </label>
+              <Input
+                id="complianceScore"
+                type="number"
+                min="0"
+                max="100"
+                value={formData.complianceScore ?? ''}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    complianceScore: e.target.value === '' ? undefined : e.target.valueAsNumber,
                   })
                 }
               />
@@ -228,8 +285,11 @@ function AssessmentForm({ assessment, onSave, onCancel }: AssessmentFormProps) {
 
         {/* Findings */}
         <div>
-          <label className="block text-sm font-medium text-surface-600 mb-1">Findings</label>
+          <label htmlFor="findings" className="block text-sm font-medium text-surface-600 mb-1">
+            Findings
+          </label>
           <Textarea
+            id="findings"
             value={formData.findings || ''}
             onChange={(e) => setFormData({ ...formData, findings: e.target.value })}
             rows={4}
@@ -239,8 +299,14 @@ function AssessmentForm({ assessment, onSave, onCancel }: AssessmentFormProps) {
 
         {/* Recommendations */}
         <div>
-          <label className="block text-sm font-medium text-surface-600 mb-1">Recommendations</label>
+          <label
+            htmlFor="recommendations"
+            className="block text-sm font-medium text-surface-600 mb-1"
+          >
+            Recommendations
+          </label>
           <Textarea
+            id="recommendations"
             value={formData.recommendations || ''}
             onChange={(e) => setFormData({ ...formData, recommendations: e.target.value })}
             rows={4}
@@ -251,10 +317,12 @@ function AssessmentForm({ assessment, onSave, onCancel }: AssessmentFormProps) {
 
       {/* Actions */}
       <div className="flex items-center justify-end gap-3">
-        <Button type="button" variant="ghost" onClick={onCancel}>
+        <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit">Save Assessment</Button>
+        <Button type="submit" loading={busy}>
+          Save Assessment
+        </Button>
       </div>
     </form>
   );
@@ -282,12 +350,14 @@ function AssessmentView({
           </div>
           <div className="flex items-center gap-2">
             <button
+              aria-label="Edit assessment"
               onClick={onEdit}
               className="p-2 text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-lg transition-colors"
             >
               <PencilIcon className="w-5 h-5" />
             </button>
             <button
+              aria-label="Delete assessment"
               onClick={onDelete}
               className="p-2 text-red-600 hover:text-red-700 hover:bg-surface-100 rounded-lg transition-colors"
             >
@@ -344,16 +414,14 @@ function AssessmentView({
             {assessment.dueDate && (
               <div>
                 <dt className="text-sm font-medium text-surface-600 mb-1">Due Date</dt>
-                <dd className="text-sm text-surface-900">
-                  {new Date(assessment.dueDate).toLocaleDateString()}
-                </dd>
+                <dd className="text-sm text-surface-900">{formatDateOnly(assessment.dueDate)}</dd>
               </div>
             )}
             {assessment.completedAt && (
               <div>
                 <dt className="text-sm font-medium text-surface-600 mb-1">Completed</dt>
                 <dd className="text-sm text-surface-900">
-                  {new Date(assessment.completedAt).toLocaleDateString()}
+                  {formatDateOnly(assessment.completedAt)}
                 </dd>
               </div>
             )}
@@ -361,10 +429,10 @@ function AssessmentView({
         </div>
 
         {/* Scores */}
-        {(assessment.overallScore ||
-          assessment.securityScore ||
-          assessment.privacyScore ||
-          assessment.complianceScore) && (
+        {(assessment.overallScore != null ||
+          assessment.securityScore != null ||
+          assessment.privacyScore != null ||
+          assessment.complianceScore != null) && (
           <div>
             <h3 className="text-lg font-medium text-surface-900 mb-4">Assessment Scores</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -485,64 +553,14 @@ function AssessmentView({
 }
 
 export default function AssessmentDetail() {
-  const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const [assessment, setAssessment] = useState<Assessment | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState(false);
-
-  const fetchAssessment = useCallback(async () => {
-    try {
-      const response = await vendorAssessmentsApi.get(id!);
-      setAssessment(mapAssessment(response.data));
-    } catch (error) {
-      console.error('Error fetching assessment:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    if (id && id !== 'new') {
-      fetchAssessment();
-    } else {
-      setEditing(true);
-      setLoading(false);
-    }
-  }, [id, fetchAssessment]);
-
-  const handleSave = async (formData: Partial<Assessment>) => {
-    try {
-      const response =
-        id === 'new'
-          ? await vendorAssessmentsApi.create(toAssessmentPayload(formData))
-          : await vendorAssessmentsApi.update(id!, toAssessmentPayload(formData));
-      if (id === 'new') {
-        navigate(`/assessments/${response.data.id}`);
-      } else {
-        setAssessment(mapAssessment(response.data));
-        setEditing(false);
-      }
-      toast.success('Assessment saved');
-    } catch (error) {
-      console.error('Error saving assessment:', error);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!confirm('Are you sure you want to delete this assessment?')) {
-      return;
-    }
-
-    try {
-      await vendorAssessmentsApi.delete(id!);
-      navigate('/assessments');
-    } catch (error) {
-      console.error('Error deleting assessment:', error);
-    }
-  };
-
-  if (loading) {
+  const { id, record, editing, edit, save, cancel, remove, busy } =
+    useTprmRecord<AssessmentRecord>('vendor-assessments');
+  const assessment = record.data ? mapAssessment(record.data) : null;
+  if (record.isError || (record.isSuccess && !assessment)) {
+    return <LoadError name="assessment" back="/assessments" retry={record.refetch} />;
+  }
+  if (record.isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="text-surface-600">Loading assessment...</div>
@@ -554,6 +572,7 @@ export default function AssessmentDetail() {
     <div className="space-y-6">
       <div className="flex items-center gap-4">
         <button
+          aria-label="Back to assessments"
           onClick={() => navigate('/assessments')}
           className="p-2 text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-lg transition-colors"
         >
@@ -571,24 +590,16 @@ export default function AssessmentDetail() {
         </div>
       </div>
 
-      {editing || id === 'new' ? (
+      {editing ? (
         <AssessmentForm
+          key={id}
           assessment={assessment}
-          onSave={handleSave}
-          onCancel={() => {
-            if (id === 'new') {
-              navigate('/assessments');
-            } else {
-              setEditing(false);
-            }
-          }}
+          busy={busy}
+          onSave={(data) => save(toAssessmentPayload(data, record.data))}
+          onCancel={cancel}
         />
       ) : assessment ? (
-        <AssessmentView
-          assessment={assessment}
-          onEdit={() => setEditing(true)}
-          onDelete={handleDelete}
-        />
+        <AssessmentView assessment={assessment} onEdit={edit} onDelete={remove} />
       ) : null}
     </div>
   );

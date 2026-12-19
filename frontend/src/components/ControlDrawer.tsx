@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -104,6 +104,7 @@ interface ControlDrawerProps {
 
 export function ControlDrawer({ control, open, onClose }: ControlDrawerProps) {
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const [stackedEvidenceId, setStackedEvidenceId] = useState<string | null>(null);
 
@@ -185,7 +186,9 @@ export function ControlDrawer({ control, open, onClose }: ControlDrawerProps) {
 
   const openFullPage = () => {
     onClose();
-    navigate(`/controls/${control.id}`);
+    navigate(`/controls/${control.id}`, {
+      state: { from: location.pathname + location.search },
+    });
   };
 
   return (

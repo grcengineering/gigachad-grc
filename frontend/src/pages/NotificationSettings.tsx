@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import {
   BellIcon,
   EnvelopeIcon,
@@ -9,6 +11,11 @@ import {
 } from '@heroicons/react/24/outline';
 import { notificationsApi } from '../lib/api';
 import { formatRelativeTimeFromNow } from '../lib/date';
+import {
+  loadNotifications,
+  notificationLink,
+  type Notification,
+} from '@/components/notifications/notification';
 
 interface NotificationPreference {
   notificationType: string;
@@ -17,20 +24,6 @@ interface NotificationPreference {
   description: string;
   inApp: boolean;
   email: boolean;
-}
-
-interface Notification {
-  id: string;
-  type: string;
-  title: string;
-  message: string;
-  entityType?: string;
-  entityId?: string;
-  severity: 'info' | 'success' | 'warning' | 'error';
-  isRead: boolean;
-  readAt?: string;
-  metadata?: Record<string, any>;
-  createdAt: string;
 }
 
 const severityColors = {
@@ -60,23 +53,29 @@ export default function NotificationSettings() {
   const {
     data: notificationsData,
     isLoading: notificationsLoading,
+    isError: notificationsError,
     refetch,
   } = useQuery({
     queryKey: ['notifications', 'all', activeTab],
-    queryFn: () =>
-      notificationsApi.list({
-        limit: 50,
-        unreadOnly: activeTab === 'unread',
-      }),
+    queryFn: () => loadNotifications(50, activeTab === 'unread'),
     enabled: activeTab !== 'settings',
   });
   const notifications: Notification[] = notificationsData?.data?.notifications || [];
   const unreadCount = notificationsData?.data?.unreadCount || 0;
 
   // Fetch preferences
-  const { data: preferencesData, isLoading: preferencesLoading } = useQuery({
+  const {
+    data: preferencesData,
+    isLoading: preferencesLoading,
+    isError: preferencesError,
+    refetch: reloadPreferences,
+  } = useQuery({
     queryKey: ['notifications', 'preferences'],
-    queryFn: () => notificationsApi.getPreferences(),
+    queryFn: async () => {
+      const response = await notificationsApi.getPreferences();
+      if (!Array.isArray(response.data)) throw new Error('Invalid notification preferences');
+      return response;
+    },
     enabled: activeTab === 'settings',
   });
   const preferences: NotificationPreference[] = useMemo(
@@ -110,6 +109,9 @@ export default function NotificationSettings() {
   // Mark all as read mutation
   const markAllReadMutation = useMutation({
     mutationFn: () => notificationsApi.markAsRead(undefined, true),
+    onError: () => {
+      toast.error('Could not mark notifications as read.');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
@@ -118,6 +120,9 @@ export default function NotificationSettings() {
   // Delete all mutation
   const deleteAllMutation = useMutation({
     mutationFn: () => notificationsApi.deleteAll(),
+    onError: () => {
+      toast.error('Could not clear notifications.');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
@@ -126,6 +131,9 @@ export default function NotificationSettings() {
   // Delete single mutation
   const deleteMutation = useMutation({
     mutationFn: (id: string) => notificationsApi.delete(id),
+    onError: () => {
+      toast.error('Could not delete notification.');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
@@ -134,6 +142,9 @@ export default function NotificationSettings() {
   // Mark as read mutation
   const markReadMutation = useMutation({
     mutationFn: (id: string) => notificationsApi.markOneAsRead(id),
+    onError: () => {
+      toast.error('Could not mark notification as read.');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
@@ -187,7 +198,7 @@ export default function NotificationSettings() {
               >
                 <ArrowPathIcon className="h-5 w-5" />
               </button>
-              {unreadCount > 0 && (
+              {unreadCount > 0 && !notificationsError && (
                 <button
                   onClick={() => markAllReadMutation.mutate()}
                   className="px-3 py-2 text-sm text-indigo-700 hover:text-indigo-800 hover:bg-surface-100 rounded-lg transition-colors flex items-center space-x-1"
@@ -196,7 +207,7 @@ export default function NotificationSettings() {
                   <span>Mark all read</span>
                 </button>
               )}
-              {notifications.length > 0 && (
+              {notifications.length > 0 && !notificationsError && (
                 <button
                   onClick={() => {
                     if (confirm('Are you sure you want to delete all notifications?')) {
@@ -211,7 +222,7 @@ export default function NotificationSettings() {
               )}
             </>
           )}
-          {activeTab === 'settings' && hasChanges && (
+          {activeTab === 'settings' && hasChanges && !preferencesError && (
             <button
               onClick={handleSavePreferences}
               disabled={savePreferencesMutation.isPending}
@@ -270,7 +281,18 @@ export default function NotificationSettings() {
         /* Preferences Settings */
         <div className="space-y-6">
           {/* Quick Toggles */}
-          <div className="bg-white rounded-xl p-4 border border-surface-200">
+          {savePreferencesMutation.isError && (
+            <p role="alert">
+              Could not save notification preferences. Your changes are still here. Try saving
+              again.
+            </p>
+          )}
+          <fieldset
+            disabled={
+              preferencesError || !localPreferences.length || savePreferencesMutation.isPending
+            }
+            className="bg-white rounded-xl p-4 border border-surface-200"
+          >
             <h3 className="text-lg font-medium text-surface-900 mb-4">Quick Settings</h3>
             <div className="flex items-center space-x-6">
               <div className="flex items-center space-x-4">
@@ -310,13 +332,24 @@ export default function NotificationSettings() {
                 </button>
               </div>
             </div>
-          </div>
+          </fieldset>
 
           {/* Preferences by Category */}
           {preferencesLoading ? (
-            <div className="text-center py-12">
+            <div role="status" className="text-center py-12">
               <div className="animate-spin h-8 w-8 border-2 border-indigo-500 border-t-transparent rounded-full mx-auto"></div>
               <p className="mt-4 text-surface-500">Loading preferences...</p>
+            </div>
+          ) : preferencesError ? (
+            <div role="alert" className="text-center py-12">
+              Could not load notification preferences.{' '}
+              <button
+                type="button"
+                className="text-brand-700 underline"
+                onClick={() => reloadPreferences()}
+              >
+                Try again
+              </button>
             </div>
           ) : (
             Object.entries(preferencesByCategory).map(([category, prefs]) => (
@@ -348,6 +381,8 @@ export default function NotificationSettings() {
                           />
                           <input
                             type="checkbox"
+                            aria-label={`${pref.typeName} in-app`}
+                            disabled={savePreferencesMutation.isPending}
                             checked={pref.inApp}
                             onChange={(e) =>
                               handlePreferenceChange(
@@ -373,6 +408,8 @@ export default function NotificationSettings() {
                           />
                           <input
                             type="checkbox"
+                            aria-label={`${pref.typeName} email`}
+                            disabled={savePreferencesMutation.isPending}
                             checked={pref.email}
                             onChange={(e) =>
                               handlePreferenceChange(
@@ -406,8 +443,9 @@ export default function NotificationSettings() {
               <div>
                 <h4 className="text-amber-700 font-medium">Email Notifications</h4>
                 <p className="text-surface-500 text-sm mt-1">
-                  Preferences are saved immediately. Email delivery runs only after an administrator
-                  configures and verifies SMTP, SendGrid, or Amazon SES for your organization.
+                  Select Save Changes to apply your preferences. Email delivery runs only after an
+                  administrator configures and verifies SMTP, SendGrid, or Amazon SES for your
+                  organization.
                 </p>
               </div>
             </div>
@@ -417,9 +455,16 @@ export default function NotificationSettings() {
         /* Notifications List */
         <div className="space-y-4">
           {notificationsLoading ? (
-            <div className="text-center py-12">
+            <div role="status" className="text-center py-12">
               <div className="animate-spin h-8 w-8 border-2 border-indigo-500 border-t-transparent rounded-full mx-auto"></div>
               <p className="mt-4 text-surface-500">Loading notifications...</p>
+            </div>
+          ) : notificationsError ? (
+            <div role="alert" className="text-center py-12">
+              Could not load notifications.{' '}
+              <button type="button" className="text-brand-700 underline" onClick={() => refetch()}>
+                Try again
+              </button>
             </div>
           ) : notifications.length === 0 ? (
             <div className="text-center py-12 bg-white rounded-xl border border-surface-200">
@@ -433,67 +478,83 @@ export default function NotificationSettings() {
             </div>
           ) : (
             <div className="bg-white rounded-xl border border-surface-200 divide-y divide-surface-200 overflow-hidden">
-              {notifications.map((notification) => (
-                <div
-                  key={notification.id}
-                  className={`p-4 hover:bg-surface-100/50 transition-colors ${!notification.isRead ? 'bg-surface-100/30' : ''}`}
-                >
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-start space-x-4 flex-1">
-                      {/* Severity Badge */}
-                      <div
-                        className={`px-2.5 py-1 rounded-lg border text-xs font-medium ${severityColors[notification.severity]}`}
-                      >
-                        {notification.severity}
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center space-x-2">
-                          <h4
-                            className={`text-sm font-medium ${notification.isRead ? 'text-surface-500' : 'text-surface-900'}`}
-                          >
-                            {notification.title}
-                          </h4>
-                          {!notification.isRead && (
-                            <span className="h-2 w-2 bg-indigo-500 rounded-full"></span>
-                          )}
-                        </div>
-                        <p className="text-sm text-surface-500 mt-1">{notification.message}</p>
-                        <div className="flex items-center space-x-3 mt-2">
-                          <span className="text-xs text-surface-600">
-                            {formatRelativeTimeFromNow(notification.createdAt)}
-                          </span>
-                          {notification.entityType && (
-                            <span className="text-xs text-surface-600 bg-surface-100 px-2 py-0.5 rounded">
-                              {notification.entityType}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Actions */}
-                    <div className="flex items-center space-x-2 ml-4">
-                      {!notification.isRead && (
-                        <button
-                          onClick={() => markReadMutation.mutate(notification.id)}
-                          className="p-2 text-surface-500 hover:text-emerald-700 hover:bg-surface-100 rounded-lg transition-colors"
-                          title="Mark as read"
+              {notifications.map((notification) => {
+                const link = notificationLink(notification);
+                return (
+                  <div
+                    key={notification.id}
+                    className={`p-4 hover:bg-surface-100/50 transition-colors ${!notification.isRead ? 'bg-surface-100/30' : ''}`}
+                  >
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-start space-x-4 flex-1">
+                        {/* Severity Badge */}
+                        <div
+                          className={`px-2.5 py-1 rounded-lg border text-xs font-medium ${severityColors[notification.severity]}`}
                         >
-                          <CheckIcon className="h-4 w-4" />
+                          {notification.severity}
+                        </div>
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center space-x-2">
+                            <h4
+                              className={`text-sm font-medium ${notification.isRead ? 'text-surface-500' : 'text-surface-900'}`}
+                            >
+                              {link && link !== '/settings/notifications' ? (
+                                <Link
+                                  to={link}
+                                  className="hover:underline"
+                                  onClick={() => {
+                                    if (!notification.isRead)
+                                      markReadMutation.mutate(notification.id);
+                                  }}
+                                >
+                                  {notification.title}
+                                </Link>
+                              ) : (
+                                notification.title
+                              )}
+                            </h4>
+                            {!notification.isRead && (
+                              <span className="h-2 w-2 bg-indigo-500 rounded-full"></span>
+                            )}
+                          </div>
+                          <p className="text-sm text-surface-500 mt-1">{notification.message}</p>
+                          <div className="flex items-center space-x-3 mt-2">
+                            <span className="text-xs text-surface-600">
+                              {formatRelativeTimeFromNow(notification.createdAt)}
+                            </span>
+                            {notification.entityType && (
+                              <span className="text-xs text-surface-600 bg-surface-100 px-2 py-0.5 rounded">
+                                {notification.entityType}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Actions */}
+                      <div className="flex items-center space-x-2 ml-4">
+                        {!notification.isRead && (
+                          <button
+                            onClick={() => markReadMutation.mutate(notification.id)}
+                            className="p-2 text-surface-500 hover:text-emerald-700 hover:bg-surface-100 rounded-lg transition-colors"
+                            title="Mark as read"
+                          >
+                            <CheckIcon className="h-4 w-4" />
+                          </button>
+                        )}
+                        <button
+                          onClick={() => deleteMutation.mutate(notification.id)}
+                          className="p-2 text-surface-500 hover:text-red-600 hover:bg-surface-100 rounded-lg transition-colors"
+                          title="Delete"
+                        >
+                          <TrashIcon className="h-4 w-4" />
                         </button>
-                      )}
-                      <button
-                        onClick={() => deleteMutation.mutate(notification.id)}
-                        className="p-2 text-surface-500 hover:text-red-600 hover:bg-surface-100 rounded-lg transition-colors"
-                        title="Delete"
-                      >
-                        <TrashIcon className="h-4 w-4" />
-                      </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

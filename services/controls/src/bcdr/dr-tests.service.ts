@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, ConflictException, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { serializeQueryResult } from './serialize-query-result';
 import { AuditService } from '../audit/audit.service';
@@ -66,6 +67,14 @@ export class DRTestsService {
 
     // Use parameterized queries to prevent SQL injection
     const searchPattern = search ? `%${search}%` : null;
+    const where = Prisma.sql`
+      WHERE dt.organization_id = ${organizationId}
+        AND dt.deleted_at IS NULL
+        ${searchPattern ? Prisma.sql`AND (dt.name ILIKE ${searchPattern} OR dt.test_id ILIKE ${searchPattern})` : Prisma.empty}
+        ${testType ? Prisma.sql`AND dt.test_type = ${testType}::bcdr.test_type` : Prisma.empty}
+        ${status ? Prisma.sql`AND dt.status = ${status}::bcdr.test_status` : Prisma.empty}
+        ${planId ? Prisma.sql`AND dt.plan_id = ${planId}::uuid` : Prisma.empty}
+    `;
 
     const tests = await this.prisma.$queryRaw<any[]>`
       SELECT dt.*, 
@@ -74,22 +83,16 @@ export class DRTestsService {
              (SELECT COUNT(*) FROM bcdr.dr_test_findings WHERE test_id = dt.id) as finding_count
       FROM bcdr.dr_tests dt
       LEFT JOIN public.users u ON dt.coordinator_id::text = u.id
-      LEFT JOIN bcdr.bcdr_plans bp ON dt.plan_id = bp.id
-      WHERE dt.organization_id = ${organizationId}
-        AND dt.deleted_at IS NULL
-        AND (${searchPattern}::text IS NULL OR (dt.name ILIKE ${searchPattern} OR dt.test_id ILIKE ${searchPattern}))
-        AND (${testType}::text IS NULL OR dt.test_type = ${testType})
-        AND (${status}::text IS NULL OR dt.status = ${status})
-        AND (${planId}::text IS NULL OR dt.plan_id = ${planId}::uuid)
+      LEFT JOIN bcdr.bcdr_plans bp ON dt.plan_id = bp.id AND bp.deleted_at IS NULL
+      ${where}
       ORDER BY dt.scheduled_date DESC NULLS LAST, dt.created_at DESC
       LIMIT ${limit} OFFSET ${offset}
     `;
 
     const total = await this.prisma.$queryRaw<[{ count: bigint }]>`
       SELECT COUNT(*) as count
-      FROM bcdr.dr_tests
-      WHERE organization_id = ${organizationId}
-        AND deleted_at IS NULL
+      FROM bcdr.dr_tests dt
+      ${where}
     `;
 
     return serializeQueryResult({
@@ -108,7 +111,7 @@ export class DRTestsService {
              bp.title as plan_title
       FROM bcdr.dr_tests dt
       LEFT JOIN public.users u ON dt.coordinator_id = u.id
-      LEFT JOIN bcdr.bcdr_plans bp ON dt.plan_id = bp.id
+      LEFT JOIN bcdr.bcdr_plans bp ON dt.plan_id = bp.id AND bp.deleted_at IS NULL
       WHERE dt.id = ${id}::uuid
         AND dt.organization_id = ${organizationId}
         AND dt.deleted_at IS NULL
@@ -164,6 +167,14 @@ export class DRTestsService {
       dto.coordinatorId,
       ...(dto.participantIds || []),
     ]);
+
+    if (dto.planId) {
+      const plans = await this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT id FROM bcdr.bcdr_plans
+        WHERE id = ${dto.planId}::uuid AND organization_id = ${organizationId} AND deleted_at IS NULL
+      `;
+      if (!plans.length) throw new NotFoundException('BC/DR plan not found');
+    }
 
     // Check for duplicate testId
     const existing = await this.prisma.$queryRaw<any[]>`

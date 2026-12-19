@@ -2,6 +2,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Edit2, Clock, BookOpen, Users, Link as LinkIcon, History } from 'lucide-react';
 import api from '@/lib/api';
+import BCDRDeleteButton from './BCDRDeleteButton';
 import {
   Badge,
   Button,
@@ -51,6 +52,7 @@ interface RunbookDetailData {
   runbook_id: string;
   title: string;
   description?: string;
+  content?: string;
   category?: string;
   scenario?: string;
   system_name?: string;
@@ -114,7 +116,7 @@ export default function RunbookDetail() {
   const navigate = useNavigate();
 
   const { data: runbook, isLoading } = useQuery<RunbookDetailData>({
-    queryKey: ['runbook', id],
+    queryKey: ['bcdr', 'runbook', id],
     queryFn: async () => {
       const res = await api.get(`/api/bcdr/runbooks/${id}`);
       return res.data;
@@ -153,6 +155,15 @@ export default function RunbookDetail() {
   const testHistory = runbook.test_history ?? [];
   const scenario = runbook.scenario || runbook.category || '';
 
+  const procedure = runbook.content && (
+    <Card>
+      <CardBody>
+        <h3 className="text-h3 text-surface-900 mb-2">Recovery Procedure</h3>
+        <p className="whitespace-pre-wrap break-words">{runbook.content}</p>
+      </CardBody>
+    </Card>
+  );
+
   const overviewTab = (
     <div className="space-y-4">
       <Card>
@@ -175,6 +186,7 @@ export default function RunbookDetail() {
           </CardBody>
         </Card>
       )}
+      {procedure}
       {runbook.post_conditions && (
         <Card>
           <CardBody>
@@ -200,64 +212,64 @@ export default function RunbookDetail() {
 
   const stepsTab = (
     <div className="space-y-3">
-      {steps.length === 0 ? (
-        <Card>
-          <CardBody>
-            <EmptyState
-              icon={<BookOpen className="h-8 w-8" />}
-              title="No steps defined"
-              description="Add procedure steps to this runbook."
-              size="sm"
-            />
-          </CardBody>
-        </Card>
-      ) : (
-        steps
-          .slice()
-          .sort((a, b) => (a.step_number ?? 0) - (b.step_number ?? 0))
-          .map((step, idx) => (
-            <Card key={step.id}>
+      {steps.length === 0
+        ? procedure || (
+            <Card>
               <CardBody>
-                <div className="flex items-start gap-4">
-                  <div className="shrink-0 h-8 w-8 rounded-md bg-brand-50 border border-brand-200 text-brand-800 inline-flex items-center justify-center font-semibold">
-                    {step.step_number ?? idx + 1}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="text-body font-medium text-surface-900">{step.title}</h4>
-                    {step.description && (
-                      <p className="text-small text-surface-700 mt-1 whitespace-pre-wrap">
-                        {step.description}
-                      </p>
-                    )}
-                    <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-surface-600">
-                      {step.role_responsible && (
-                        <span className="inline-flex items-center gap-1">
-                          <Users className="h-3.5 w-3.5" />
-                          {step.role_responsible}
-                        </span>
-                      )}
-                      {step.expected_duration_minutes !== undefined &&
-                        step.expected_duration_minutes !== null && (
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="h-3.5 w-3.5" />
-                            {step.expected_duration_minutes}m
-                          </span>
-                        )}
-                    </div>
-                    {step.verification_criteria && (
-                      <p className="text-xs text-surface-600 mt-2">
-                        <span className="uppercase tracking-wider text-surface-500">
-                          Verification:
-                        </span>{' '}
-                        {step.verification_criteria}
-                      </p>
-                    )}
-                  </div>
-                </div>
+                <EmptyState
+                  icon={<BookOpen className="h-8 w-8" />}
+                  title="No steps defined"
+                  description="Add procedure steps to this runbook."
+                  size="sm"
+                />
               </CardBody>
             </Card>
-          ))
-      )}
+          )
+        : steps
+            .slice()
+            .sort((a, b) => (a.step_number ?? 0) - (b.step_number ?? 0))
+            .map((step, idx) => (
+              <Card key={step.id}>
+                <CardBody>
+                  <div className="flex items-start gap-4">
+                    <div className="shrink-0 h-8 w-8 rounded-md bg-brand-50 border border-brand-200 text-brand-800 inline-flex items-center justify-center font-semibold">
+                      {step.step_number ?? idx + 1}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h4 className="text-body font-medium text-surface-900">{step.title}</h4>
+                      {step.description && (
+                        <p className="text-small text-surface-700 mt-1 whitespace-pre-wrap">
+                          {step.description}
+                        </p>
+                      )}
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-surface-600">
+                        {step.role_responsible && (
+                          <span className="inline-flex items-center gap-1">
+                            <Users className="h-3.5 w-3.5" />
+                            {step.role_responsible}
+                          </span>
+                        )}
+                        {step.expected_duration_minutes !== undefined &&
+                          step.expected_duration_minutes !== null && (
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3.5 w-3.5" />
+                              {step.expected_duration_minutes}m
+                            </span>
+                          )}
+                      </div>
+                      {step.verification_criteria && (
+                        <p className="text-xs text-surface-600 mt-2">
+                          <span className="uppercase tracking-wider text-surface-500">
+                            Verification:
+                          </span>{' '}
+                          {step.verification_criteria}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </CardBody>
+              </Card>
+            ))}
     </div>
   );
 
@@ -393,14 +405,19 @@ export default function RunbookDetail() {
         }
         description={scenario ? humanize(scenario) : undefined}
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<Edit2 className="h-4 w-4" />}
-            onClick={() => navigate(`/bcdr/runbooks/${runbook.id}/edit`)}
-          >
-            Edit
-          </Button>
+          <>
+            {runbook.status === 'draft' && (
+              <BCDRDeleteButton kind="runbooks" id={runbook.id} name={runbook.title} />
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Edit2 className="h-4 w-4" />}
+              onClick={() => navigate(`/bcdr/runbooks/${runbook.id}/edit`)}
+            >
+              Edit
+            </Button>
+          </>
         }
       />
 
@@ -444,6 +461,7 @@ export default function RunbookDetail() {
       </Card>
 
       <Tabs
+        className="flex-wrap"
         tabs={[
           { label: 'Overview', content: overviewTab },
           {

@@ -1,5 +1,6 @@
 import { HTMLAttributes, forwardRef } from 'react';
 import { cn } from '@/lib/cn';
+import { activateOnKey, isContainerClick } from './activation';
 
 export type CardDensity = 'compact' | 'cozy' | 'comfy';
 
@@ -17,9 +18,25 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 export const Card = forwardRef<HTMLDivElement, CardProps>(
-  ({ className, density, interactive, elevated = true, ...props }, ref) => (
+  ({ className, density, interactive, elevated = true, onClick, onKeyDown, ...props }, ref) => (
     <div
       ref={ref}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={
+        onClick &&
+        ((event) => {
+          if (isContainerClick(event)) onClick(event);
+        })
+      }
+      onKeyDown={
+        onClick
+          ? (event) => {
+              onKeyDown?.(event);
+              activateOnKey(event);
+            }
+          : onKeyDown
+      }
       className={cn(
         'rounded-lg bg-white border border-surface-200 dark:bg-surface-900 dark:border-surface-800',
         elevated &&
@@ -27,6 +44,8 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
         density && densityPad[density],
         interactive &&
           'lift-hover cursor-pointer hover:border-surface-300 dark:hover:border-surface-700',
+        onClick &&
+          'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2',
         className
       )}
       {...props}

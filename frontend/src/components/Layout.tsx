@@ -1,5 +1,5 @@
-import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import { Outlet, NavLink, useLocation, useNavigationType } from 'react-router-dom';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   HomeIcon,
@@ -264,6 +264,7 @@ function NavSectionComponent({
               <NavLink
                 key={item.name}
                 to={item.href}
+                end={item.exact}
                 className={clsx(
                   'flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors',
                   isActive
@@ -285,6 +286,8 @@ function NavSectionComponent({
 export default function Layout() {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const navigationType = useNavigationType();
+  const previousPath = useRef(location.pathname);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sectionState, setSectionState] = useState<Record<string, boolean>>(() =>
     loadSectionState()
@@ -293,6 +296,14 @@ export default function Layout() {
   const shortcuts = useKeyboardShortcuts();
 
   const isDashboardActive = location.pathname === '/dashboard' || location.pathname === '/';
+
+  useLayoutEffect(() => {
+    // Leave history restoration, in-page anchors and filter changes to the browser.
+    if (previousPath.current !== location.pathname && navigationType !== 'POP' && !location.hash) {
+      window.scrollTo(0, 0);
+    }
+    previousPath.current = location.pathname;
+  }, [location.pathname, location.hash, navigationType]);
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -314,7 +325,11 @@ export default function Layout() {
   const initialOpenFor = (section: NavSection): boolean => {
     if (section.name in sectionState) return sectionState[section.name];
     // First visit: auto-open if any item matches the current route
-    return section.items.some((item) => location.pathname.startsWith(item.href));
+    return section.items.some(
+      (item) =>
+        location.pathname === item.href ||
+        (!item.exact && location.pathname.startsWith(item.href + '/'))
+    );
   };
 
   const navigation = (
@@ -456,6 +471,7 @@ export default function Layout() {
 
               <NavLink
                 to="/settings"
+                end
                 aria-label="Settings"
                 className="p-2 text-surface-600 hover:text-surface-900"
               >

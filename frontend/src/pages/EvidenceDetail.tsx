@@ -2,6 +2,9 @@ import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authenticatedFetch, evidenceApi } from '@/lib/api';
+import { DocumentTextPreview } from '@/components/DocumentTextPreview';
+import { DocumentMediaPreview } from '@/components/DocumentMediaPreview';
+import { formatDateOnly } from '@/lib/date';
 import { saveBlob } from '@/lib/download';
 import { useAuth } from '@/contexts/AuthContext';
 import toast from 'react-hot-toast';
@@ -45,7 +48,12 @@ export default function EvidenceDetail() {
   const [reviewNotes, setReviewNotes] = useState('');
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
-  const { data: evidence, isLoading } = useQuery({
+  const {
+    data: evidence,
+    isLoading,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ['evidence', id],
     queryFn: () => evidenceApi.get(id!).then((res) => res.data),
     enabled: !!id,
@@ -115,10 +123,17 @@ export default function EvidenceDetail() {
     );
   }
 
-  if (!evidence) {
+  if (!evidence || error) {
+    const missing = (error as { response?: { status?: number } } | null)?.response?.status === 404;
     return (
-      <div className="text-center py-12">
-        <p className="text-surface-600">Evidence not found</p>
+      <div className="text-center py-12 space-y-4">
+        <p role="alert" className="text-surface-600">
+          {missing ? 'Evidence not found' : "Couldn't load evidence"}
+        </p>
+        {!missing && <Button onClick={() => refetch()}>Try again</Button>}
+        <Link to="/evidence" className="block text-brand-700">
+          Back to Evidence
+        </Link>
       </div>
     );
   }
@@ -144,7 +159,7 @@ export default function EvidenceDetail() {
   const isPreviewable = isImage || isPDF || isText || isExcel || isWord;
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6 animate-fade-in [overflow-wrap:anywhere]">
       {/* Header */}
       <div>
         <Link
@@ -154,15 +169,15 @@ export default function EvidenceDetail() {
           <ArrowLeftIcon className="w-4 h-4 mr-1" />
           Back to Evidence
         </Link>
-        <div className="flex items-start justify-between">
-          <div className="flex items-start gap-4">
-            <div className="p-3 bg-surface-100 rounded-lg">
+        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+          <div className="flex min-w-0 items-start gap-4">
+            <div className="shrink-0 p-3 bg-surface-100 rounded-lg">
               <Icon className="w-8 h-8 text-surface-600" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h1 className="text-2xl font-bold text-surface-900">{evidence.title}</h1>
               <p className="text-surface-600 mt-1">{evidence.filename}</p>
-              <div className="flex items-center gap-3 mt-2">
+              <div className="flex flex-wrap items-center gap-3 mt-2">
                 <Badge variant={statusConfig.variant}>
                   <StatusIcon className="w-3 h-3 mr-1" />
                   {statusConfig.label}
@@ -171,7 +186,7 @@ export default function EvidenceDetail() {
               </div>
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2 md:shrink-0">
             <Button
               variant="outline"
               onClick={handleDownload}
@@ -188,26 +203,24 @@ export default function EvidenceDetail() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className="min-w-0 lg:col-span-2 space-y-6">
           {/* Preview */}
           <div className="card p-6">
             <h2 className="text-lg font-semibold text-surface-900 mb-4">Preview</h2>
             {isPreviewable ? (
               <div className="border border-surface-200 rounded-lg overflow-hidden bg-surface-50">
                 {isImage && (
-                  <div className="relative group">
-                    <img
-                      src={`/api/evidence/${evidence.id}/preview`}
-                      alt={evidence.title}
+                  <div className="relative group min-h-14">
+                    <DocumentMediaPreview
+                      kind="image"
+                      url={`/api/evidence/${evidence.id}/preview`}
+                      title={evidence.title}
                       className="max-w-full max-h-[500px] mx-auto cursor-pointer transition-opacity hover:opacity-90"
                       onClick={() => setIsLightboxOpen(true)}
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).style.display = 'none';
-                      }}
                     />
                     <button
                       onClick={() => setIsLightboxOpen(true)}
-                      className="absolute top-3 right-3 p-2 bg-white/30 hover:bg-black/70 rounded-lg text-white opacity-0 group-hover:opacity-100 transition-opacity"
+                      className="absolute top-2 right-2 p-2 bg-black/50 hover:bg-black/70 rounded-lg text-white"
                       title="Expand image"
                     >
                       <ArrowsPointingOutIcon className="w-5 h-5" />
@@ -215,13 +228,14 @@ export default function EvidenceDetail() {
                   </div>
                 )}
                 {isPDF && (
-                  <iframe
-                    src={`/api/evidence/${evidence.id}/preview`}
+                  <DocumentMediaPreview
+                    kind="pdf"
+                    url={`/api/evidence/${evidence.id}/preview`}
                     className="w-full h-[600px]"
                     title={evidence.title}
                   />
                 )}
-                {isText && <TextPreview evidenceId={evidence.id} />}
+                {isText && <DocumentTextPreview url={`/api/evidence/${evidence.id}/preview`} />}
                 {isExcel && <ExcelPreview evidenceId={evidence.id} />}
                 {isWord && <WordPreview evidenceId={evidence.id} />}
               </div>
@@ -344,14 +358,14 @@ export default function EvidenceDetail() {
               <div>
                 <dt className="text-xs text-surface-500">Valid From</dt>
                 <dd className="text-sm text-surface-800 mt-1">
-                  {new Date(evidence.validFrom).toLocaleDateString()}
+                  {formatDateOnly(evidence.validFrom)}
                 </dd>
               </div>
               {evidence.validUntil && (
                 <div>
                   <dt className="text-xs text-surface-500">Valid Until</dt>
                   <dd className="text-sm text-surface-800 mt-1">
-                    {new Date(evidence.validUntil).toLocaleDateString()}
+                    {formatDateOnly(evidence.validUntil)}
                   </dd>
                 </div>
               )}
@@ -464,7 +478,8 @@ export default function EvidenceDetail() {
             {/* Close button */}
             <button
               onClick={() => setIsLightboxOpen(false)}
-              className="absolute top-0 right-0 p-2 text-white/70 hover:text-white bg-white/30 hover:bg-black/70 rounded-lg transition-colors z-10"
+              aria-label="Close image"
+              className="absolute top-0 right-0 p-2 text-white bg-black/60 hover:bg-black/70 rounded-lg transition-colors z-10"
             >
               <XMarkIcon className="w-6 h-6" />
             </button>
@@ -475,7 +490,7 @@ export default function EvidenceDetail() {
                 e.stopPropagation();
                 handleDownload();
               }}
-              className="absolute top-0 right-12 p-2 text-white/70 hover:text-white bg-white/30 hover:bg-black/70 rounded-lg transition-colors z-10"
+              className="absolute top-0 right-12 p-2 text-white bg-black/60 hover:bg-black/70 rounded-lg transition-colors z-10"
               title="Download"
             >
               <ArrowDownTrayIcon className="w-6 h-6" />
@@ -483,19 +498,20 @@ export default function EvidenceDetail() {
 
             {/* Image container */}
             <div
-              className="relative max-h-[85vh] flex items-center justify-center"
+              className="flex w-full min-w-0 flex-col items-center gap-4 pt-12"
               onClick={(e) => e.stopPropagation()}
             >
-              <img
-                src={`/api/evidence/${evidence.id}/preview`}
-                alt={evidence.title}
-                className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl"
+              <DocumentMediaPreview
+                kind="image"
+                url={`/api/evidence/${evidence.id}/preview`}
+                title={evidence.title}
+                className="max-w-full max-h-[65vh] object-contain rounded-lg shadow-2xl"
               />
 
               {/* Image title */}
-              <div className="absolute bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-black/80 to-transparent rounded-b-lg">
-                <p className="text-surface-900 font-medium">{evidence.title}</p>
-                <p className="text-surface-900/60 text-sm">{evidence.filename}</p>
+              <div className="w-full p-4 bg-black/75 text-white rounded-lg [overflow-wrap:anywhere]">
+                <p className="font-medium">{evidence.title}</p>
+                <p className="text-sm">{evidence.filename}</p>
               </div>
             </div>
           </div>
@@ -511,45 +527,6 @@ function formatFileSize(bytes: number): string {
   const sizes = ['Bytes', 'KB', 'MB', 'GB'];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-}
-
-function TextPreview({ evidenceId }: { evidenceId: string }) {
-  const [content, setContent] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    authenticatedFetch(`/api/evidence/${evidenceId}/preview`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error('Failed to load preview');
-        const text = await res.text();
-        setContent(text);
-      })
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
-  }, [evidenceId]);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-8">
-        <div className="animate-spin w-6 h-6 border-2 border-surface-300 rounded-full border-t-brand-500"></div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="text-center py-8 text-red-600">
-        <p>Failed to load preview</p>
-      </div>
-    );
-  }
-
-  return (
-    <pre className="p-4 text-sm text-surface-700 overflow-auto max-h-[500px] font-mono whitespace-pre-wrap break-words">
-      {content}
-    </pre>
-  );
 }
 
 function ExcelPreview({ evidenceId }: { evidenceId: string }) {

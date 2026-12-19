@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import api from '../lib/api';
 import { Clock, CheckCircle2, AlertTriangle, User, ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { formatDateOnly } from '@/lib/date';
 import {
   Button,
   Card,
@@ -44,7 +45,8 @@ interface QueueTask {
 }
 
 const LEVEL_DOT: Record<string, string> = {
-  critical: 'bg-red-500',
+  very_high: 'bg-red-500',
+  very_low: 'bg-emerald-600',
   high: 'bg-orange-500',
   medium: 'bg-amber-500',
   low: 'bg-emerald-500',
@@ -54,8 +56,13 @@ export default function RiskQueue() {
   const [activeTab, setActiveTab] = useState<QueueTab>('assessments');
   const userId = localStorage.getItem('userId') || '';
 
-  const { data: taskQueue } = useQuery<{ tasks: QueueTask[] }>({
-    queryKey: ['risk-queue', 'tasks', userId],
+  const {
+    data: taskQueue,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery<{ tasks: QueueTask[] }>({
+    queryKey: ['risks', 'queue', userId],
     queryFn: () =>
       api.get('/api/risk-tasks/my-tasks', { params: { limit: 100 } }).then((r) => r.data),
   });
@@ -192,7 +199,15 @@ export default function RiskQueue() {
           <CardTitle>{activeTabLabel}</CardTitle>
         </CardHeader>
         <div className="divide-y divide-surface-200">
-          {queue.length === 0 ? (
+          {isLoading ? (
+            <p className="p-4" role="status">
+              Loading your risk tasks…
+            </p>
+          ) : isError ? (
+            <div className="p-4" role="alert">
+              Unable to load your risk tasks. <Button onClick={() => refetch()}>Retry</Button>
+            </div>
+          ) : queue.length === 0 ? (
             <EmptyState
               icon={<CheckCircle2 className="h-8 w-8 text-emerald-600" />}
               title="You're all caught up"
@@ -220,7 +235,7 @@ export default function RiskQueue() {
                         LEVEL_DOT[risk.inherentRisk] || 'bg-surface-500'
                       )}
                     >
-                      {risk.inherentRisk}
+                      {risk.inherentRisk.replace(/_/g, ' ')}
                     </span>
                   </div>
                   <p className="text-surface-900 font-medium mt-1 truncate">{risk.title}</p>
@@ -230,7 +245,7 @@ export default function RiskQueue() {
                     <span>Created: {new Date(risk.createdAt).toLocaleDateString()}</span>
                     {risk.treatmentDueDate && (
                       <span className="text-amber-700">
-                        Due: {new Date(risk.treatmentDueDate).toLocaleDateString()}
+                        Due: {formatDateOnly(risk.treatmentDueDate)}
                       </span>
                     )}
                   </div>

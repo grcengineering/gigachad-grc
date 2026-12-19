@@ -33,6 +33,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
+import { useDebounce } from '@/hooks/useDebounce';
 import api from '@/lib/api';
 
 interface RouteItem {
@@ -73,7 +74,12 @@ const ROUTES: RouteItem[] = [
   { label: 'Audit Requests', path: '/audit-requests', icon: FileText, group: 'Audit' },
   { label: 'Findings', path: '/audit-findings', icon: AlertTriangle, group: 'Audit' },
   { label: 'Audit Log', path: '/audit', icon: ScrollText, group: 'Audit' },
+  { label: 'Employees', path: '/people', icon: Users, group: 'People' },
+  { label: 'My Training', path: '/people/training', icon: GraduationCap, group: 'People' },
+  { label: 'Custom Dashboards', path: '/dashboards', icon: BarChart, group: 'Tools' },
+  { label: 'Help Center', path: '/help', icon: BookOpen, group: 'Tools' },
   { label: 'Awareness & Training', path: '/tools/awareness', icon: GraduationCap, group: 'Tools' },
+  { label: 'Training Admin', path: '/settings/training', icon: GraduationCap, group: 'Settings' },
   {
     label: 'Risk Configuration',
     path: '/settings/risk',
@@ -147,35 +153,30 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const recentPaths = loadRecent();
 
-  const { data: searchResults = [] } = useQuery<SearchResult[]>({
-    queryKey: ['cmdk-search', query],
-    queryFn: async () => {
-      if (!query || query.length < 2) return [];
-      try {
-        const res = await api.get('/api/search', {
-          params: { query },
-        });
-        return (res.data?.results || []).map((result: ApiSearchResult) => ({
-          type: result.entityType,
-          id: result.id,
-          title: result.title,
-          subtitle: result.identifier || result.description,
-          path: result.url,
-        }));
-      } catch {
-        return [];
-      }
+  // Keep local navigation instant; never offer stale records for the previous query.
+  const term = query.trim();
+  const debounced = useDebounce(term, 250);
+  const ready = open && term.length >= 2 && term === debounced;
+  const records = useQuery<SearchResult[]>({
+    queryKey: ['cmdk-search', debounced],
+    queryFn: async ({ signal }) => {
+      const res = await api.get('/api/search', { params: { query: debounced }, signal });
+      return (res.data?.results ?? []).map((result: ApiSearchResult) => ({
+        type: result.entityType,
+        id: result.id,
+        title: result.title,
+        subtitle: result.identifier || result.description,
+        path: result.url,
+      }));
     },
-    enabled: query.length >= 2,
+    enabled: ready,
     staleTime: 30_000,
   });
+  const searchResults = ready ? (records.data ?? []) : [];
 
   useEffect(() => {
-    if (!open) {
-      // Defer clearing query so closing animation doesn't show empty state.
-      const t = setTimeout(() => setQuery(''), 200);
-      return () => clearTimeout(t);
-    }
+    // A quick reopen must not cancel clearing the previous command.
+    if (!open) setQuery('');
   }, [open]);
 
   const go = (path: string) => {
@@ -196,7 +197,12 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
   return (
     <Transition appear show={open} as={Fragment}>
-      <Dialog as="div" className="relative z-[200]" onClose={() => onOpenChange(false)}>
+      <Dialog
+        as="div"
+        aria-label="Command palette"
+        className="relative z-[200]"
+        onClose={() => onOpenChange(false)}
+      >
         <Transition.Child
           as={Fragment}
           enter="ease-out duration-150"
@@ -228,14 +234,24 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                       value={query}
                       onValueChange={setQuery}
                       placeholder="Type a command, search, or jump to…"
-                      className="flex-1 h-12 bg-transparent text-body text-surface-900 placeholder:text-surface-600 outline-none"
+                      className="min-w-0 flex-1 h-12 bg-transparent text-body text-surface-900 placeholder:text-surface-600 outline-none"
                       autoFocus
                     />
                     <kbd className="text-xs text-surface-500 font-mono">ESC</kbd>
                   </div>
 
                   <Command.List className="max-h-[60vh] overflow-y-auto px-2 py-2">
-                    <Command.Empty>No results.</Command.Empty>
+                    {ready && records.isError ? (
+                      <p role="status" className="p-2 text-small text-surface-700">
+                        Record search unavailable. You can still search for pages.
+                      </p>
+                    ) : (
+                      <Command.Empty>
+                        {term.length >= 2 && (!ready || records.isLoading)
+                          ? 'Searching…'
+                          : 'No results.'}
+                      </Command.Empty>
+                    )}
 
                     {!query && recentItems.length > 0 && (
                       <Command.Group heading="Recent">
@@ -287,7 +303,9 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                           >
                             <item.icon className="h-4 w-4 text-surface-500" />
                             <span className="flex-1">{item.label}</span>
-                            <span className="text-xs text-surface-500">{item.path}</span>
+                            <span className="hidden sm:inline text-xs text-surface-500">
+                              {item.path}
+                            </span>
                           </Command.Item>
                         ))}
                       </Command.Group>
@@ -323,14 +341,17 @@ export function useCommandPalette() {
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if (!e.defaultPrevented && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        // A sibling dialog owns the focus trap and Escape until it closes.
+        if (e.repeat || (!open && document.querySelector('[aria-modal="true"], dialog[open]')))
+          return;
         setOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, []);
+  }, [open]);
 
   return { open, setOpen };
 }

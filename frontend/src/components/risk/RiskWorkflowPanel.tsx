@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { notifyRiskError } from '@/lib/riskUi';
 import { authenticatedFetch, risksApi } from '../../lib/api';
 import {
   CheckCircle,
@@ -28,7 +29,6 @@ interface RiskWorkflowPanelProps {
 }
 
 export default function RiskWorkflowPanel({ risk, onUpdate }: RiskWorkflowPanelProps) {
-  useQueryClient();
   const [expanded, setExpanded] = useState(true);
   const [activeModal, setActiveModal] = useState<string | null>(null);
 
@@ -294,6 +294,7 @@ export default function RiskWorkflowPanel({ risk, onUpdate }: RiskWorkflowPanelP
     <Card className="overflow-hidden" density={undefined}>
       {/* Header */}
       <button
+        aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
         className="w-full p-4 flex items-center justify-between hover:bg-surface-50 transition-colors"
       >
@@ -577,9 +578,9 @@ function WorkflowProgressBar({
   };
 
   return (
-    <div className="flex items-center w-full">
+    <div className="grid grid-cols-2 gap-y-3 sm:flex sm:items-center w-full">
       {stages.map((s, index) => (
-        <div key={s.key} className="flex items-center flex-1">
+        <div key={s.key} className="flex items-center justify-center flex-1">
           {/* Stage circle and label */}
           <div className="flex flex-col items-center">
             <div
@@ -608,7 +609,7 @@ function WorkflowProgressBar({
           {/* Connector line */}
           {index < stages.length - 1 && (
             <div
-              className={`h-0.5 flex-1 mx-3 min-w-[40px] ${
+              className={`hidden sm:block h-0.5 flex-1 mx-3 ${
                 getStageState(stages[index + 1].key) !== 'inactive'
                   ? 'bg-emerald-500'
                   : 'bg-surface-300'
@@ -635,8 +636,10 @@ function RoleCard({
   editable?: boolean;
 }) {
   return (
-    <div
-      className={`p-2 bg-surface-200/50 rounded-lg flex items-center justify-between ${
+    <button
+      type="button"
+      disabled={!editable}
+      className={`p-2 text-left bg-surface-200/50 rounded-lg flex items-center justify-between ${
         editable ? 'hover:bg-surface-200 cursor-pointer' : ''
       }`}
       onClick={editable ? onEdit : undefined}
@@ -650,7 +653,7 @@ function RoleCard({
       {editable && (
         <Edit2 className="w-3.5 h-3.5 text-surface-500 hover:text-surface-700 shrink-0 ml-2" />
       )}
-    </div>
+    </button>
   );
 }
 
@@ -671,11 +674,12 @@ function ValidateRiskModal({
   const [riskAssessorId, setRiskAssessorId] = useState('');
 
   const mutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async () => {
       await risksApi.validateRisk(riskId, {
         approved: approve,
-        reason: reason || undefined,
-        riskAssessorId: approve ? riskAssessorId || undefined : undefined,
+        reason: reason.trim() || undefined,
+        riskAssessorId: approve ? riskAssessorId.trim() || undefined : undefined,
       });
     },
     onSuccess: () => {
@@ -698,7 +702,7 @@ function ValidateRiskModal({
           <Button
             variant={approve ? 'primary' : 'danger'}
             loading={mutation.isPending}
-            disabled={!approve && !reason}
+            disabled={!approve && !reason.trim()}
             onClick={() => mutation.mutate()}
           >
             {approve ? 'Validate' : 'Reject'}
@@ -748,8 +752,9 @@ function StartAssessmentModal({
   const [riskAssessorId, setRiskAssessorId] = useState('');
 
   const mutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async () => {
-      await risksApi.startAssessment(riskId, riskAssessorId);
+      await risksApi.startAssessment(riskId, riskAssessorId.trim());
     },
     onSuccess: () => {
       onSuccess();
@@ -770,7 +775,7 @@ function StartAssessmentModal({
           </Button>
           <Button
             loading={mutation.isPending}
-            disabled={!riskAssessorId}
+            disabled={!riskAssessorId.trim()}
             onClick={() => mutation.mutate()}
           >
             Start Assessment
@@ -822,9 +827,11 @@ function SubmitAssessmentModal({
   });
 
   const mutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async () => {
       await risksApi.submitAssessment(riskId, {
         ...formData,
+        treatmentRecommendation: formData.treatmentRecommendation || undefined,
         affectedAssets: formData.affectedAssets
           ? formData.affectedAssets.split(',').map((s: string) => s.trim())
           : [],
@@ -853,10 +860,10 @@ function SubmitAssessmentModal({
           <Button
             loading={mutation.isPending}
             disabled={
-              !formData.threatDescription ||
-              !formData.likelihoodRationale ||
-              !formData.impactRationale ||
-              !formData.recommendedOwnerId
+              !formData.threatDescription.trim() ||
+              !formData.likelihoodRationale.trim() ||
+              !formData.impactRationale.trim() ||
+              !formData.recommendedOwnerId.trim()
             }
             onClick={() => mutation.mutate()}
           >
@@ -1026,6 +1033,7 @@ function ReviewAssessmentModal({
   const [declinedReason, setDeclinedReason] = useState('');
 
   const mutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async () => {
       await risksApi.reviewAssessment(riskId, {
         approved: approve,
@@ -1053,7 +1061,7 @@ function ReviewAssessmentModal({
           <Button
             variant={approve ? 'primary' : 'secondary'}
             loading={mutation.isPending}
-            disabled={!approve && !declinedReason}
+            disabled={!approve && !declinedReason.trim()}
             onClick={() => mutation.mutate()}
           >
             {approve ? 'Approve' : 'Request Revision'}
@@ -1110,6 +1118,7 @@ function CompleteRevisionModal({
   });
 
   const mutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async () => {
       await risksApi.completeRevision(riskId, formData);
     },
@@ -1217,6 +1226,7 @@ function TreatmentDecisionModal({
     ['very_high', 'high'].includes(inherentRisk || '') && formData.decision !== 'mitigate';
 
   const mutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async () => {
       await risksApi.submitTreatmentDecision(riskId, {
         decision: formData.decision,
@@ -1249,7 +1259,7 @@ function TreatmentDecisionModal({
           </Button>
           <Button
             loading={mutation.isPending}
-            disabled={!formData.justification}
+            disabled={!formData.justification.trim()}
             onClick={() => mutation.mutate()}
           >
             Submit Decision
@@ -1409,6 +1419,7 @@ function AssignApproverModal({
   const [executiveApproverId, setExecutiveApproverId] = useState('');
 
   const mutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async () => {
       await risksApi.assignExecutiveApprover(riskId, executiveApproverId);
     },
@@ -1431,7 +1442,7 @@ function AssignApproverModal({
           </Button>
           <Button
             loading={mutation.isPending}
-            disabled={!executiveApproverId}
+            disabled={!executiveApproverId.trim()}
             onClick={() => mutation.mutate()}
           >
             Assign Approver
@@ -1472,6 +1483,7 @@ function ExecutiveApprovalModal({
   const [deniedReason, setDeniedReason] = useState('');
 
   const mutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async () => {
       await risksApi.submitExecutiveApproval(riskId, {
         approved: approve,
@@ -1499,7 +1511,7 @@ function ExecutiveApprovalModal({
           <Button
             variant={approve ? 'primary' : 'danger'}
             loading={mutation.isPending}
-            disabled={!approve && !deniedReason}
+            disabled={!approve && !deniedReason.trim()}
             onClick={() => mutation.mutate()}
           >
             {approve ? 'Approve' : 'Deny'}
@@ -1558,6 +1570,7 @@ function MitigationUpdateModal({
   });
 
   const mutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async () => {
       await risksApi.updateMitigationStatus(riskId, {
         status: formData.status as any,
@@ -1589,7 +1602,7 @@ function MitigationUpdateModal({
           </Button>
           <Button
             loading={mutation.isPending}
-            disabled={formData.status === 'cancelled' && !formData.cancellationReason}
+            disabled={formData.status === 'cancelled' && !formData.cancellationReason.trim()}
             onClick={() => mutation.mutate()}
           >
             Update Status
@@ -1755,6 +1768,7 @@ function AssignRoleModal({
   );
 
   const mutation = useMutation({
+    onError: notifyRiskError,
     mutationFn: async () => {
       // Map roleType to the corresponding field in the update API
       const fieldMap: Record<string, string> = {

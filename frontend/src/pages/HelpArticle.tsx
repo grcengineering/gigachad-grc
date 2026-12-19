@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { findHelpArticle, HelpBlock } from '@/lib/helpContent';
 import { Card, CardBody, CardHeader, CardTitle, EmptyState, PageHeader } from '@/components/ui';
@@ -39,6 +39,8 @@ function renderBlock(block: HelpBlock, index: number): ReactNode {
 }
 
 export default function HelpArticle() {
+  const helpSearch = useLocation().state?.helpSearch;
+  const backToHelp = helpSearch ? `/help?${new URLSearchParams({ search: helpSearch })}` : '/help';
   const { category: categoryId, article: articleSlug } = useParams<{
     category: string;
     article: string;
@@ -49,7 +51,7 @@ export default function HelpArticle() {
     return (
       <div className="space-y-5 animate-fade-in">
         <Link
-          to="/help"
+          to={backToHelp}
           className="inline-flex items-center gap-1.5 text-small text-brand-700 hover:text-brand-800 hover:underline underline-offset-2"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -68,9 +70,9 @@ export default function HelpArticle() {
   const related = category.articles.filter((item) => item.slug !== article.slug);
 
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div className="space-y-5 animate-fade-in [overflow-wrap:anywhere]">
       <Link
-        to="/help"
+        to={backToHelp}
         className="inline-flex items-center gap-1.5 text-small text-brand-700 hover:text-brand-800 hover:underline underline-offset-2"
       >
         <ArrowLeft className="h-4 w-4" />
@@ -80,7 +82,7 @@ export default function HelpArticle() {
       <PageHeader title={article.title} description={article.summary} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2">
+        <div className="min-w-0 lg:col-span-2">
           <Card>
             <CardBody density="comfy">
               <div className="space-y-4">
@@ -93,7 +95,7 @@ export default function HelpArticle() {
           </Card>
         </div>
 
-        <div className="lg:col-span-1">
+        <div className="min-w-0 lg:col-span-1">
           <Card>
             <CardHeader>
               <CardTitle>Related articles</CardTitle>
@@ -109,6 +111,7 @@ export default function HelpArticle() {
                     <li key={item.slug}>
                       <Link
                         to={`/help/${category.id}/${item.slug}`}
+                        state={{ helpSearch }}
                         className="block px-2 py-1.5 rounded-md text-body text-surface-800 hover:bg-surface-100 hover:text-brand-700 transition-colors"
                       >
                         {item.title}

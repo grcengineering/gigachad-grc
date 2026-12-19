@@ -15,26 +15,14 @@ Business process management helps you:
 
 Navigate to **BC/DR → Business Processes** to view all processes.
 
-### Columns
-- **Name**: Process name
-- **Criticality**: Critical, High, Medium, Low
-- **Owner**: Process owner
-- **RTO**: Recovery Time Objective
-- **RPO**: Recovery Point Objective
-- **Status**: Active, Inactive
+Search by process name or ID. Filter by criticality tier, exact department or financial impact. Use **Clear all** to reset the filters.
 
 ## Creating a Process
 
-1. Click **Add Process**
-2. Enter basic information:
-   - **Name**: Process name
-   - **Description**: What the process does
-   - **Owner**: Responsible person
-   - **Department**: Owning department
-3. Set criticality assessment:
-   - **Criticality Level**: How critical to business
-   - **Justification**: Why this rating
-4. Click **Create**
+1. Select **Add Process** and enter a unique **Process ID** and **Name**.
+2. Choose a **Criticality Tier**. Optionally enter the department and a description.
+3. Record recovery objectives and impact ratings, then choose **Create Business Process**.
+4. To revise the record, select **Edit → Save Changes**. The ID cannot be changed.
 
 ## Business Impact Analysis
 
@@ -47,23 +35,9 @@ Assess impact across dimensions:
 | Operational | Service delivery |
 | Regulatory | Compliance violations |
 | Reputational | Brand/customer trust |
-| Legal | Contractual obligations |
-
-### Impact Timeline
-Estimate impact over time:
-- 0-4 hours
-- 4-24 hours
-- 1-3 days
-- 3-7 days
-- 1-2 weeks
-- 2+ weeks
 
 ### Conducting BIA
-1. Open process detail
-2. Go to **Impact Analysis** tab
-3. Rate impact for each category at each time interval
-4. System calculates overall criticality
-5. Save analysis
+Open the **Impact Analysis** tab, then **Edit impact ratings**. Record one rating per dimension and select **Save Changes**. See the [BIA guide](bia-wizard.md) for the rating scale. The criticality tier is set manually.
 
 ## Recovery Objectives
 
@@ -80,11 +54,7 @@ Maximum acceptable data loss:
 - Drives backup frequency
 
 ### Setting Objectives
-1. Open process detail
-2. Go to **Recovery Objectives** tab
-3. Set RTO and RPO
-4. Document assumptions
-5. Get owner approval
+Open **Edit** to set RTO, RPO and maximum tolerable downtime in whole hours. Zero is a valid target; a blank field means unknown. Check the saved values under **Overview → Recovery Objectives**.
 
 ## Dependencies
 
@@ -102,12 +72,12 @@ What depends on this process:
 - Partner integrations
 
 ### Mapping Dependencies
-1. Go to **Dependencies** tab
-2. Click **Add Dependency**
-3. Select dependency type
-4. Link to system/process/vendor
-5. Describe the relationship
-6. Repeat for all dependencies
+1. Open the process that needs another process to operate.
+2. In **Dependencies**, select an active upstream process and choose **Add dependency**.
+3. Follow the link to the upstream process. Its **Dependencies** tab shows the original process under **Processes that depend on this one**.
+4. To unlink them, use **Remove → Remove link** on the original process. This leaves both records intact.
+
+This editor records process-to-process links. Review existing vendor links separately on [Vendor Dependencies](vendor-dependencies.md).
 
 ## Resources
 
@@ -134,30 +104,6 @@ Document required resources:
 - Critical vendors
 - Service providers
 - Contractors
-
-## Linking to Plans
-
-Connect processes to recovery plans:
-1. Open process
-2. Go to **Recovery Plans** tab
-3. Link existing plans or create new
-4. Document how plan addresses this process
-
-## Reporting
-
-### BIA Summary Report
-Shows:
-- All processes by criticality
-- Impact assessments
-- Recovery objectives
-- Gaps and concerns
-
-### Process Catalog
-Complete listing with:
-- Process details
-- Owners
-- Criticality ratings
-- RTO/RPO values
 
 ## Best Practices
 

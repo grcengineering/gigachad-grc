@@ -2,13 +2,19 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType, NotificationSeverity } from '../notifications/dto/notification.dto';
-// TaskStatus and TaskPriority are string fields in the schema, not enums
+
+function taskTitle(value: string) {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new BadRequestException('Task title is required');
+  }
+  return value.trim();
+}
 
 @Injectable()
 export class TasksService {
   constructor(
     private prisma: PrismaService,
-    private notificationsService: NotificationsService,
+    private notificationsService: NotificationsService
   ) {}
 
   private async requireAssignee(organizationId: string, assigneeId?: string | null) {
@@ -20,31 +26,25 @@ export class TasksService {
     if (!assignee) throw new NotFoundException('Assignee not found');
   }
 
-  private async requireEntity(organizationId: string, entityType: string, entityId: string) {
+  // Task IDs reference implementations or requirements, while the UI routes
+  // use the parent control or framework. Include that parent in notifications.
+  private async findTaskParent(organizationId: string, entityType: string, entityId: string) {
     if (entityType === 'control') {
-      const control = await this.prisma.controlImplementation.findFirst({
+      return this.prisma.controlImplementation.findFirst({
         where: { id: entityId, organizationId },
-        select: { id: true },
+        select: { controlId: true },
       });
-      if (!control) throw new NotFoundException('Task entity not found');
-      return;
     }
     if (entityType === 'requirement') {
-      const requirement = await this.prisma.frameworkRequirement.findFirst({
+      return this.prisma.frameworkRequirement.findFirst({
         where: { id: entityId, framework: { organizationId } },
-        select: { id: true },
+        select: { frameworkId: true },
       });
-      if (!requirement) throw new NotFoundException('Task entity not found');
-      return;
     }
-    throw new BadRequestException(`Unsupported task entity type: ${entityType}`);
+    return null;
   }
 
-  async findByEntity(
-    organizationId: string,
-    entityType: string,
-    entityId: string,
-  ) {
+  async findByEntity(organizationId: string, entityType: string, entityId: string) {
     return this.prisma.task.findMany({
       where: {
         organizationId,
@@ -59,11 +59,7 @@ export class TasksService {
           select: { id: true, displayName: true, email: true },
         },
       },
-      orderBy: [
-        { status: 'asc' },
-        { priority: 'desc' },
-        { dueDate: 'asc' },
-      ],
+      orderBy: [{ status: 'asc' }, { priority: 'desc' }, { dueDate: 'asc' }],
     });
   }
 
@@ -86,16 +82,14 @@ export class TasksService {
           select: { id: true, displayName: true, email: true },
         },
       },
-      orderBy: [
-        { status: 'asc' },
-        { priority: 'desc' },
-        { dueDate: 'asc' },
-      ],
+      orderBy: [{ status: 'asc' }, { priority: 'desc' }, { dueDate: 'asc' }],
     });
   }
 
   async findAll(organizationId: string, filters?: { status?: string; priority?: string }) {
-    const where: { organizationId: string; status?: string; priority?: string } = { organizationId };
+    const where: { organizationId: string; status?: string; priority?: string } = {
+      organizationId,
+    };
     if (filters?.status) where.status = filters.status;
     if (filters?.priority) where.priority = filters.priority;
 
@@ -109,11 +103,7 @@ export class TasksService {
           select: { id: true, displayName: true, email: true },
         },
       },
-      orderBy: [
-        { status: 'asc' },
-        { priority: 'desc' },
-        { dueDate: 'asc' },
-      ],
+      orderBy: [{ status: 'asc' }, { priority: 'desc' }, { dueDate: 'asc' }],
     });
   }
 
@@ -128,19 +118,24 @@ export class TasksService {
       priority?: string;
       assigneeId?: string;
       dueDate?: string;
-    },
+    }
   ) {
-    await Promise.all([
-      this.requireEntity(organizationId, data.entityType, data.entityId),
+    const title = taskTitle(data.title);
+    if (data.entityType !== 'control' && data.entityType !== 'requirement') {
+      throw new BadRequestException(`Unsupported task entity type: ${data.entityType}`);
+    }
+    const [parent] = await Promise.all([
+      this.findTaskParent(organizationId, data.entityType, data.entityId),
       this.requireAssignee(organizationId, data.assigneeId),
     ]);
+    if (!parent) throw new NotFoundException('Task entity not found');
     const task = await this.prisma.task.create({
       data: {
         organizationId,
         createdById,
         entityType: data.entityType,
         entityId: data.entityId,
-        title: data.title,
+        title,
         description: data.description,
         priority: data.priority || 'medium',
         assigneeId: data.assigneeId || null,
@@ -166,10 +161,12 @@ export class TasksService {
         message: `You've been assigned a new task: ${task.title}`,
         entityType: data.entityType,
         entityId: data.entityId,
-        severity: task.priority === 'critical' || task.priority === 'high' 
-          ? NotificationSeverity.WARNING 
-          : NotificationSeverity.INFO,
+        severity:
+          task.priority === 'critical' || task.priority === 'high'
+            ? NotificationSeverity.WARNING
+            : NotificationSeverity.INFO,
         metadata: {
+          ...parent,
           taskId: task.id,
           taskTitle: task.title,
           priority: task.priority,
@@ -192,7 +189,7 @@ export class TasksService {
       priority?: string;
       assigneeId?: string | null;
       dueDate?: string | null;
-    },
+    }
   ) {
     const task = await this.prisma.task.findFirst({
       where: { id, organizationId },
@@ -212,7 +209,7 @@ export class TasksService {
       assigneeId?: string | null;
       dueDate?: Date | null;
     } = {};
-    if (data.title !== undefined) updateData.title = data.title;
+    if (data.title !== undefined) updateData.title = taskTitle(data.title);
     if (data.description !== undefined) updateData.description = data.description;
     if (data.status !== undefined) {
       updateData.status = data.status;
@@ -226,6 +223,12 @@ export class TasksService {
       updateData.dueDate = data.dueDate ? new Date(data.dueDate) : null;
     }
 
+    const reassigned = data.assigneeId && data.assigneeId !== task.assigneeId;
+    const completed = data.status === 'completed' && task.status !== 'completed';
+    const parent =
+      reassigned || completed
+        ? await this.findTaskParent(organizationId, task.entityType, task.entityId)
+        : null;
     const updatedTask = await this.prisma.task.update({
       where: { id },
       data: updateData,
@@ -240,7 +243,7 @@ export class TasksService {
     });
 
     // Notify if task is assigned or reassigned
-    if (data.assigneeId && data.assigneeId !== task.assigneeId) {
+    if (reassigned) {
       await this.notificationsService.create({
         organizationId,
         userId: data.assigneeId,
@@ -251,6 +254,7 @@ export class TasksService {
         entityId: task.entityId,
         severity: NotificationSeverity.INFO,
         metadata: {
+          ...parent,
           taskId: updatedTask.id,
           taskTitle: updatedTask.title,
           priority: updatedTask.priority,
@@ -260,7 +264,7 @@ export class TasksService {
     }
 
     // Notify task creator when task is completed
-    if (data.status === 'completed' && task.status !== 'completed') {
+    if (completed) {
       await this.notificationsService.create({
         organizationId,
         userId: task.createdById,
@@ -271,6 +275,7 @@ export class TasksService {
         entityId: task.entityId,
         severity: NotificationSeverity.SUCCESS,
         metadata: {
+          ...parent,
           taskId: updatedTask.id,
           taskTitle: updatedTask.title,
           completedByName: updatedTask.assignee?.displayName,
@@ -295,4 +300,3 @@ export class TasksService {
     });
   }
 }
-

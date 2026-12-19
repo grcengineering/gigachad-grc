@@ -22,24 +22,26 @@ export class AnalyticsService {
       totalRequests,
       openRequests,
       recentActivity,
+      frameworks,
+      types,
     ] = await Promise.all([
       this.prisma.audit.count({ where: { organizationId, deletedAt: null } }),
-      this.prisma.audit.count({ 
-        where: { 
-          organizationId, 
+      this.prisma.audit.count({
+        where: {
+          organizationId,
           deletedAt: null,
-          status: { in: ['planning', 'fieldwork', 'testing', 'reporting'] } 
-        } 
+          status: { in: ['planning', 'fieldwork', 'testing', 'reporting'] },
+        },
       }),
-      this.prisma.audit.count({ 
-        where: { organizationId, deletedAt: null, status: 'completed' } 
+      this.prisma.audit.count({
+        where: { organizationId, deletedAt: null, status: 'completed' },
       }),
       this.prisma.auditFinding.count({ where: { organizationId } }),
-      this.prisma.auditFinding.count({ 
-        where: { organizationId, status: { in: ['open', 'acknowledged'] } } 
+      this.prisma.auditFinding.count({
+        where: { organizationId, status: { in: ['open', 'acknowledged'] } },
       }),
-      this.prisma.auditFinding.count({ 
-        where: { organizationId, severity: 'critical' } 
+      this.prisma.auditFinding.count({
+        where: { organizationId, severity: 'critical' },
       }),
       this.prisma.auditFinding.count({
         where: {
@@ -58,6 +60,16 @@ export class AnalyticsService {
         take: 10,
         select: { id: true, name: true, status: true, updatedAt: true },
       }),
+      this.prisma.audit.groupBy({
+        by: ['framework'],
+        where: { organizationId, deletedAt: null },
+        _count: { _all: true },
+      }),
+      this.prisma.audit.groupBy({
+        by: ['auditType'],
+        where: { organizationId, deletedAt: null },
+        _count: { _all: true },
+      }),
     ]);
 
     return {
@@ -71,6 +83,14 @@ export class AnalyticsService {
       totalRequests,
       openRequests,
       recentActivity,
+      byFramework: frameworks.map(({ framework, _count }) => ({
+        name: framework || 'Unspecified',
+        count: _count._all,
+      })),
+      byAuditType: types.map(({ auditType, _count }) => ({
+        name: auditType,
+        count: _count._all,
+      })),
     };
   }
 
@@ -119,7 +139,7 @@ export class AnalyticsService {
   private groupByPeriod(items: { createdAt: Date }[], groupBy: 'month' | 'quarter' | 'year') {
     const grouped: Record<string, number> = {};
 
-    items.forEach(item => {
+    items.forEach((item) => {
       const date = new Date(item.createdAt);
       let key: string;
 
@@ -165,9 +185,9 @@ export class AnalyticsService {
     ]);
 
     return {
-      bySeverity: bySeverity.map(s => ({ severity: s.severity, count: s._count.severity })),
-      byCategory: byCategory.map(c => ({ category: c.category, count: c._count.category })),
-      byStatus: byStatus.map(s => ({ status: s.status, count: s._count.status })),
+      bySeverity: bySeverity.map((s) => ({ severity: s.severity, count: s._count.severity })),
+      byCategory: byCategory.map((c) => ({ category: c.category, count: c._count.category })),
+      byStatus: byStatus.map((s) => ({ status: s.status, count: s._count.status })),
       avgRemediationDays: avgRemediationTime,
     };
   }
@@ -186,7 +206,8 @@ export class AnalyticsService {
 
     const totalDays = resolvedFindings.reduce((sum, f) => {
       const days = Math.floor(
-        (new Date(f.actualDate!).getTime() - new Date(f.createdAt).getTime()) / (1000 * 60 * 60 * 24)
+        (new Date(f.actualDate!).getTime() - new Date(f.createdAt).getTime()) /
+          (1000 * 60 * 60 * 24)
       );
       return sum + days;
     }, 0);
@@ -212,7 +233,7 @@ export class AnalyticsService {
       totalTests,
       passedTests,
       effectivenessRate: totalTests > 0 ? Math.round((passedTests / totalTests) * 100) : 0,
-      byTestType: testsByType.map(t => ({ type: t.testType, count: t._count.testType })),
+      byTestType: testsByType.map((t) => ({ type: t.testType, count: t._count.testType })),
     };
   }
 
@@ -245,4 +266,3 @@ export class AnalyticsService {
     });
   }
 }
-

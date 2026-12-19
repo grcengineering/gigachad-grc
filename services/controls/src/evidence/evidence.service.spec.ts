@@ -1,4 +1,34 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buffer } from 'node:stream/consumers';
+import { LocalStorageProvider } from '@gigachad-grc/shared';
 import { EvidenceService } from './evidence.service';
+
+it('serves local evidence bytes through the existing guarded preview route', async () => {
+  const localPath = await mkdtemp(join(tmpdir(), 'evidence-download-'));
+  const storage = new LocalStorageProvider({ type: 'local', localPath });
+  const record = {
+    id: '71ccd814-2370-4b69-a709-751e65acf078',
+    filename: 'report.txt',
+    mimeType: 'text/plain',
+    storagePath: 'evidence/demo/report.txt',
+  };
+  const prisma = { evidence: { findFirst: jest.fn().mockResolvedValue(record) } };
+  const service = new EvidenceService(prisma as never, {} as never, {} as never, storage);
+  const bytes = Buffer.from('Example report — line 1\nLine 2\n');
+  try {
+    await storage.upload(bytes, record.storagePath);
+    await expect(service.getDownloadUrl(record.id, 'demo')).resolves.toEqual({
+      filename: record.filename,
+      url: `/api/evidence/${record.id}/preview`,
+    });
+    const { stream } = await service.getFileStream(record.id, 'demo');
+    expect(await buffer(stream)).toEqual(bytes);
+  } finally {
+    await rm(localPath, { recursive: true, force: true });
+  }
+});
 
 describe('EvidenceService deletion lifecycle', () => {
   const evidence = {

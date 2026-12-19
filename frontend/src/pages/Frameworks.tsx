@@ -171,11 +171,14 @@ function FrameworkCard({ framework }: { framework: Framework }) {
   const progressColor = score >= 80 ? 'bg-green-500' : score >= 50 ? 'bg-yellow-500' : 'bg-red-500';
 
   return (
-    <Link to={`/frameworks/${framework.id}`} className="block group">
+    <Link
+      to={`/frameworks/${framework.id}`}
+      className="block min-w-0 group [overflow-wrap:anywhere]"
+    >
       <Card className="h-full hover:border-surface-400 transition-colors">
         <CardBody density="comfy">
-          <div className="flex items-start justify-between mb-3 gap-2">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-start justify-between mb-3 gap-2">
+            <div className="flex min-w-0 items-center gap-3">
               <div className="p-2 bg-brand-600/10 rounded-md">
                 <Box className="h-5 w-5 text-brand-700" />
               </div>
@@ -186,7 +189,11 @@ function FrameworkCard({ framework }: { framework: Framework }) {
                 <p className="text-xs text-surface-500">Version {framework.version}</p>
               </div>
             </div>
-            <CategoryChip value={framework.type} case="upper" className="shrink-0" />
+            <CategoryChip
+              value={framework.type}
+              case="upper"
+              className="max-w-full whitespace-normal"
+            />
           </div>
 
           {framework.description && (

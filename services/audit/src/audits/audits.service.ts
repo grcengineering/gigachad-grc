@@ -3,12 +3,14 @@ import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateAuditDto } from './dto/create-audit.dto';
 import { UpdateAuditDto } from './dto/update-audit.dto';
+import { validateSchedule } from './audit-fields';
 
 @Injectable()
 export class AuditsService {
   constructor(private prisma: PrismaService) {}
 
   async create(createAuditDto: CreateAuditDto & { organizationId: string }, createdBy: string) {
+    validateSchedule(createAuditDto);
     const { organizationId, ...restDto } = createAuditDto;
 
     // Generate audit ID if not provided
@@ -71,7 +73,7 @@ export class AuditsService {
       include: {
         _count: {
           select: {
-            requests: true,
+            requests: { where: { deletedAt: null } },
             findings: true,
             evidence: true,
             testResults: true,
@@ -87,6 +89,7 @@ export class AuditsService {
       where: { id, organizationId, deletedAt: null },
       include: {
         requests: {
+          where: { deletedAt: null },
           include: {
             evidence: true,
             comments: true,
@@ -96,6 +99,12 @@ export class AuditsService {
         evidence: true,
         testResults: true,
         meetings: true,
+        workpapers: {
+          select: { id: true, title: true, workpaperNumber: true, status: true },
+        },
+        testProcedures: {
+          select: { id: true, title: true, description: true, status: true },
+        },
         activities: {
           orderBy: { timestamp: 'desc' },
           take: 50,
@@ -120,11 +129,13 @@ export class AuditsService {
       throw new NotFoundException(`Audit with ID ${id} not found`);
     }
 
+    validateSchedule(updateAuditDto, existingAudit);
+
     // Update finding counts if status is changing to completed
     let updates: Record<string, unknown> = { ...updateAuditDto };
     delete updates.organizationId;
 
-    if (updateAuditDto.status === 'completed') {
+    if (updateAuditDto.status === 'completed' && existingAudit.status !== 'completed') {
       const findingCounts = await this.prisma.auditFinding.groupBy({
         by: ['severity'],
         where: { auditId: id },

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Plus, Search, Clock, FileText, Layers } from 'lucide-react';
 import api from '@/lib/api';
+import BCDRDeleteButton from './BCDRDeleteButton';
+import { refreshBCDR } from './bcdr';
 import {
   Button,
   Badge,
@@ -30,6 +32,7 @@ interface ExerciseTemplate {
   difficulty?: string;
   estimatedDuration?: number;
   estimated_duration?: number;
+  estimated_duration_minutes?: number;
   duration?: number;
   scenarios?: unknown[];
   scenarioCount?: number;
@@ -75,6 +78,7 @@ function toTitle(s: string) {
 
 export default function ExerciseTemplates() {
   const navigate = useNavigate();
+  const client = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const filters = {
@@ -83,24 +87,21 @@ export default function ExerciseTemplates() {
   };
 
   const [searchInput, setSearchInput] = useState(filters.search);
-  const [debouncedSearch, setDebouncedSearch] = useState(filters.search);
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(searchInput), 300);
-    return () => clearTimeout(t);
-  }, [searchInput]);
+    setSearchInput(filters.search);
+  }, [filters.search]);
 
   useEffect(() => {
-    setSearchParams(
-      (prev) => {
-        const params = new URLSearchParams(prev);
-        if (debouncedSearch) params.set('search', debouncedSearch);
-        else params.delete('search');
-        return params;
-      },
-      { replace: true }
-    );
-  }, [debouncedSearch, setSearchParams]);
+    if (searchInput === filters.search) return;
+    const timer = setTimeout(() => {
+      const next = new URLSearchParams(searchParams);
+      if (searchInput) next.set('search', searchInput);
+      else next.delete('search');
+      setSearchParams(next, { replace: true });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [filters.search, searchInput, searchParams, setSearchParams]);
 
   const updateFilter = (key: string, value: string) => {
     const params = new URLSearchParams(searchParams);
@@ -114,11 +115,15 @@ export default function ExerciseTemplates() {
     setSearchParams(new URLSearchParams());
   };
 
-  const { data: templates = [], isLoading } = useQuery<ExerciseTemplate[]>({
-    queryKey: ['exercise-templates', debouncedSearch, filters.category],
+  const {
+    data: templates = [],
+    isLoading,
+    isError,
+  } = useQuery<ExerciseTemplate[]>({
+    queryKey: ['bcdr', 'exercise-templates', filters.search, filters.category],
     queryFn: async () => {
       const params = new URLSearchParams();
-      if (debouncedSearch) params.append('search', debouncedSearch);
+      if (filters.search) params.append('search', filters.search);
       if (filters.category) params.append('category', filters.category);
       const qs = params.toString();
       const res = await api.get(`/api/bcdr/exercise-templates${qs ? `?${qs}` : ''}`);
@@ -132,6 +137,7 @@ export default function ExerciseTemplates() {
     mutationFn: async (id: string) =>
       (await api.post(`/api/bcdr/exercise-templates/${id}/clone`)).data,
     onSuccess: (copy) => {
+      void refreshBCDR(client, false);
       toast.success('Exercise template cloned');
       navigate(`/bcdr/exercise-templates/${copy.id}/edit`);
     },
@@ -140,7 +146,7 @@ export default function ExerciseTemplates() {
   });
 
   const { data: categories = [] } = useQuery<CategoryStat[]>({
-    queryKey: ['exercise-template-categories'],
+    queryKey: ['bcdr', 'exercise-template-categories'],
     queryFn: async () => {
       const res = await api.get('/api/bcdr/exercise-templates/categories');
       const body = res.data;
@@ -213,7 +219,9 @@ export default function ExerciseTemplates() {
         />
       </FilterBar>
 
-      {isLoading ? (
+      {isError ? (
+        <p role="alert">Unable to load exercise templates. Try again or clear your filters.</p>
+      ) : isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-44" />
@@ -253,7 +261,12 @@ export default function ExerciseTemplates() {
           {templates.map((tpl) => {
             const name = pick(tpl.name, tpl.title) ?? 'Untitled template';
             const duration = formatDuration(
-              pick(tpl.estimatedDuration, tpl.estimated_duration, tpl.duration)
+              pick(
+                tpl.estimatedDuration,
+                tpl.estimated_duration_minutes,
+                tpl.estimated_duration,
+                tpl.duration
+              )
             );
             const scenarioCount =
               pick(tpl.scenarioCount, tpl.scenario_count) ??
@@ -319,6 +332,9 @@ export default function ExerciseTemplates() {
                   >
                     {isGlobal ? 'Clone to Edit' : 'Edit Template'}
                   </Button>
+                  {!isGlobal && (
+                    <BCDRDeleteButton kind="exercise-templates" id={tpl.id} name={name} />
+                  )}
                 </CardBody>
               </Card>
             );

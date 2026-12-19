@@ -14,6 +14,7 @@ import {
   Skeleton,
 } from '@/components/ui';
 import { RiskDrawer, type RiskItem } from '@/components/RiskDrawer';
+import { categoryLabel } from '@/lib/riskUi';
 
 interface HeatmapCell {
   likelihood: string;
@@ -48,19 +49,22 @@ const IMPACT_LABELS: Record<string, string> = {
 function getRiskLevel(
   likelihoodIdx: number,
   impactIdx: number
-): 'low' | 'medium' | 'high' | 'critical' {
+): 'very_low' | 'low' | 'medium' | 'high' | 'very_high' {
   const score = (likelihoodIdx + 1) * (impactIdx + 1);
-  if (score >= 16) return 'critical';
-  if (score >= 9) return 'high';
-  if (score >= 4) return 'medium';
-  return 'low';
+  if (score >= 16) return 'very_high';
+  if (score >= 12) return 'high';
+  if (score >= 6) return 'medium';
+  if (score >= 3) return 'low';
+  return 'very_low';
 }
 
 function getCellColor(likelihoodIdx: number, impactIdx: number): string {
   const level = getRiskLevel(likelihoodIdx, impactIdx);
   switch (level) {
-    case 'critical':
+    case 'very_high':
       return 'bg-red-500/40 hover:bg-red-500/60';
+    case 'very_low':
+      return 'bg-emerald-500/20 hover:bg-emerald-500/40';
     case 'high':
       return 'bg-orange-500/40 hover:bg-orange-500/60';
     case 'medium':
@@ -84,7 +88,7 @@ export default function RiskHeatmap() {
   // Fetch full risk shape when a heatmap cell risk is selected, so we can
   // render the drawer with real status/category/level rather than just id+title.
   const { data: drawerRisk } = useQuery<RiskItem>({
-    queryKey: ['risk', drawerRiskId],
+    queryKey: ['risks', drawerRiskId],
     queryFn: () => risksApi.get(drawerRiskId!).then((r) => r.data),
     enabled: !!drawerRiskId,
   });
@@ -190,10 +194,11 @@ export default function RiskHeatmap() {
                 {/* Legend */}
                 <div className="flex flex-wrap items-center justify-end gap-3 text-xs">
                   {[
+                    { c: 'bg-emerald-500/20', l: 'Very Low' },
                     { c: 'bg-emerald-500/40', l: 'Low' },
                     { c: 'bg-amber-500/40', l: 'Medium' },
                     { c: 'bg-orange-500/40', l: 'High' },
-                    { c: 'bg-red-500/40', l: 'Critical' },
+                    { c: 'bg-red-500/40', l: 'Very High' },
                   ].map((it) => (
                     <span key={it.l} className="flex items-center gap-1.5 text-surface-600">
                       <span className={`h-3 w-3 rounded ${it.c}`} />
@@ -360,7 +365,8 @@ export default function RiskHeatmap() {
                       low: 'bg-emerald-500',
                       medium: 'bg-amber-500',
                       high: 'bg-orange-500',
-                      critical: 'bg-red-500',
+                      very_high: 'bg-red-500',
+                      very_low: 'bg-emerald-600',
                     };
                     const percentage = dashboard.totalRisks
                       ? Math.round((level.count / dashboard.totalRisks) * 100)
@@ -368,7 +374,9 @@ export default function RiskHeatmap() {
                     return (
                       <div key={level.level} className="space-y-1">
                         <div className="flex justify-between text-small">
-                          <span className="text-surface-700 capitalize">{level.level}</span>
+                          <span className="text-surface-700 capitalize">
+                            {level.level.replace(/_/g, ' ')}
+                          </span>
                           <span className="text-surface-500">
                             {level.count} ({percentage}%)
                           </span>
@@ -403,7 +411,9 @@ export default function RiskHeatmap() {
                       }
                       className="w-full flex justify-between items-center px-2.5 py-1.5 bg-surface-50 border border-surface-200 hover:bg-surface-100 hover:border-surface-300 rounded transition-colors text-left"
                     >
-                      <span className="text-small text-surface-700 capitalize">{cat.category}</span>
+                      <span className="text-small text-surface-700">
+                        {categoryLabel(cat.category)}
+                      </span>
                       <span className="text-small text-surface-900 font-medium">{cat.count}</span>
                     </button>
                   ))}

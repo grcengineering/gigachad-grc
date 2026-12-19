@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Badge, Button, Card, CardBody, EmptyState, PageHeader } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
 import api from '@/lib/api';
+import { formatDateOnly } from '@/lib/date';
 
 const route = '/my/audit-requests';
 const endpoint = '/api/audit-requests/self';
@@ -28,7 +29,7 @@ function Status({ item }: { item: Assignment }) {
       <span>{item.requestNumber}</span>
       <Badge>{item.status.replace(/_/g, ' ')}</Badge>
       {item.dueDate ? (
-        <time dateTime={item.dueDate}>Due {new Date(item.dueDate).toLocaleDateString()}</time>
+        <time dateTime={item.dueDate}>Due {formatDateOnly(item.dueDate)}</time>
       ) : (
         'No due date'
       )}

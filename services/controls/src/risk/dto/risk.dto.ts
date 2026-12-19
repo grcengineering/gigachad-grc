@@ -5,10 +5,15 @@ import {
   IsEnum,
   IsNumber,
   IsDateString,
+  IsIn,
+  IsInt,
+  Matches,
+  ValidateIf,
   Min,
   Max,
   IsBoolean,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 
 // ===========================
 // Enums
@@ -131,10 +136,16 @@ export enum ControlEffectiveness {
 // Initial Risk Submission (Risk Reporter)
 export class CreateRiskDto {
   @IsString()
+  @Matches(/\S/)
   title: string;
 
   @IsString()
+  @Matches(/\S/)
   description: string;
+
+  @IsOptional()
+  @IsEnum(RiskCategory)
+  category?: RiskCategory;
 
   @IsEnum(RiskSource)
   source: RiskSource = RiskSource.EMPLOYEE_REPORTING;
@@ -161,12 +172,14 @@ export class CreateRiskDto {
 }
 
 export class UpdateRiskDto {
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
+  @Matches(/\S/)
   title?: string;
 
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
+  @Matches(/\S/)
   description?: string;
 
   @IsOptional()
@@ -192,8 +205,9 @@ export class ValidateRiskDto {
   @IsBoolean()
   approved: boolean;
 
-  @IsOptional()
+  @ValidateIf((risk, value) => !risk.approved || value != null)
   @IsString()
+  @Matches(/\S/)
   reason?: string; // Required if declining
 
   @IsOptional()
@@ -208,6 +222,7 @@ export class ValidateRiskDto {
 // Risk Assessor completes assessment form
 export class SubmitAssessmentDto {
   @IsString()
+  @Matches(/\S/)
   threatDescription: string;
 
   @IsOptional()
@@ -228,12 +243,14 @@ export class SubmitAssessmentDto {
   likelihoodScore: Likelihood;
 
   @IsString()
+  @Matches(/\S/)
   likelihoodRationale: string;
 
   @IsEnum(Impact)
   impactScore: Impact;
 
   @IsString()
+  @Matches(/\S/)
   impactRationale: string;
 
   @IsOptional()
@@ -245,6 +262,7 @@ export class SubmitAssessmentDto {
   };
 
   @IsString()
+  @Matches(/\S/)
   recommendedOwnerId: string; // Who should own this risk
 
   @IsOptional()
@@ -315,6 +333,7 @@ export class SubmitTreatmentDecisionDto {
   decision: TreatmentDecision;
 
   @IsString()
+  @Matches(/\S/)
   justification: string;
 
   // Mitigation specific
@@ -419,8 +438,8 @@ export class UpdateTreatmentDto {
   treatmentNotes?: string;
 
   @IsOptional()
-  @IsDateString()
-  treatmentDueDate?: string;
+  @IsDateString({ strict: true })
+  treatmentDueDate?: string | null;
 
   @IsOptional()
   @IsEnum(Likelihood)
@@ -435,7 +454,40 @@ export class UpdateTreatmentDto {
 // Filter DTOs
 // ===========================
 
-export class RiskFilterDto {
+export class RiskReportFilters {
+  @IsOptional()
+  @IsEnum(RiskCategory)
+  category?: RiskCategory;
+
+  @IsOptional()
+  @IsEnum(RiskIntakeStatus)
+  status?: RiskIntakeStatus;
+
+  @IsOptional()
+  @IsEnum(RiskLevel)
+  riskLevel?: RiskLevel;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  periodStart?: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  periodEnd?: string;
+}
+
+export class RiskTrendQueryDto extends RiskReportFilters {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(3650)
+  days?: number;
+}
+
+export class RiskFilterDto extends RiskReportFilters {
   // Pagination params passed as query strings alongside filters
   @IsOptional()
   page?: string;
@@ -448,16 +500,8 @@ export class RiskFilterDto {
   search?: string;
 
   @IsOptional()
-  @IsEnum(RiskCategory)
-  category?: RiskCategory;
-
-  @IsOptional()
-  @IsEnum(RiskIntakeStatus)
-  status?: RiskIntakeStatus;
-
-  @IsOptional()
-  @IsEnum(RiskLevel)
-  riskLevel?: RiskLevel;
+  @IsIn(['in_treatment', 'mitigated', 'mitigated_this_month'])
+  treatment?: 'in_treatment' | 'mitigated' | 'mitigated_this_month';
 
   @IsOptional()
   @IsString()
@@ -543,9 +587,11 @@ export class UpdateControlEffectivenessDto {
 
 export class CreateScenarioDto {
   @IsString()
+  @Matches(/\S/)
   title: string;
 
   @IsString()
+  @Matches(/\S/)
   description: string;
 
   @IsOptional()
@@ -575,10 +621,12 @@ export class CreateScenarioDto {
 export class UpdateScenarioDto {
   @IsOptional()
   @IsString()
+  @Matches(/\S/)
   title?: string;
 
   @IsOptional()
   @IsString()
+  @Matches(/\S/)
   description?: string;
 
   @IsOptional()
@@ -808,6 +856,8 @@ export class RiskDashboardDto {
   pendingTreatmentDecisions: number;
   pendingExecutiveApprovals: number;
   mitigationsInProgress: number;
+  mitigated: number;
+  mitigatedThisMonth: number;
 }
 
 export class RiskHeatmapDto {

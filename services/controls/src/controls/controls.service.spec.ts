@@ -1,13 +1,21 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { ValidationPipe } from '@nestjs/common';
 import { ControlsService } from './controls.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { ControlCategory, ControlFilterDto, CreateControlDto } from './dto/control.dto';
+import {
+  ControlCategory,
+  ControlFilterDto,
+  CreateControlDto,
+  UpdateControlDto,
+} from './dto/control.dto';
+import { FrameworkCatalogService } from '../frameworks/catalog.service';
 
 describe('ControlsService', () => {
   let service: ControlsService;
 
   const mockPrismaService = {
+    frameworkRequirement: { findMany: jest.fn() },
     control: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
@@ -67,23 +75,145 @@ describe('ControlsService', () => {
     expect(service).toBeDefined();
   });
 
+  describe('control form contracts', () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+      transformOptions: { enableImplicitConversion: true },
+    });
+
+    it('normalizes a single category and returns the saved status and unique framework names', async () => {
+      const query = await pipe.transform(
+        { category: 'access_control', status: 'in_progress', frameworkId: 'fw1' },
+        { type: 'query', metatype: ControlFilterDto }
+      );
+      const framework = { id: 'fw1', name: 'QA Framework' };
+      const implementation = { id: 'imp1', status: 'in_progress' };
+      mockPrismaService.control.findMany.mockResolvedValueOnce([
+        {
+          implementations: [implementation],
+          mappings: [{ framework }, { framework }],
+          _count: { evidenceLinks: 1 },
+        },
+      ]);
+      mockPrismaService.control.count.mockResolvedValueOnce(1);
+      const result = await service.findAllLight('org-1', query);
+      expect(mockPrismaService.control.findMany.mock.calls[0][0].where.AND).toEqual(
+        expect.arrayContaining([
+          { category: { in: ['access_control'] } },
+          expect.objectContaining({
+            mappings: { some: expect.objectContaining({ frameworkId: 'fw1' }) },
+          }),
+        ])
+      );
+      expect(result.data[0]).toMatchObject({
+        status: 'in_progress',
+        implementation,
+        frameworkMappings: [{ frameworkId: 'fw1', frameworkName: 'QA Framework' }],
+      });
+    });
+
+    it('saves implementation and requirement history in the control create operation', async () => {
+      const dto = await pipe.transform(
+        {
+          controlId: 'QA-1',
+          title: 'QA',
+          description: 'QA control',
+          category: 'asset_management',
+          status: 'in_progress',
+          implementation: { testingFrequency: 'monthly' },
+          requirementIds: ['req1'],
+        },
+        { type: 'body', metatype: CreateControlDto }
+      );
+      mockPrismaService.control.findFirst.mockResolvedValueOnce(null);
+      mockPrismaService.frameworkRequirement.findMany.mockResolvedValueOnce([
+        { id: 'req1', frameworkId: 'fw1', reference: 'QA1.1' },
+      ]);
+      mockPrismaService.control.create.mockResolvedValueOnce({ id: '1', mappings: [] });
+      await service.create('org-1', 'user-1', dto);
+      const data = mockPrismaService.control.create.mock.calls[0][0].data;
+      expect(data.implementations.create).toMatchObject({
+        organizationId: 'org-1',
+        status: 'in_progress',
+        testingFrequency: 'monthly',
+      });
+      expect(data.mappings.create[0]).toMatchObject({
+        frameworkId: 'fw1',
+        requirementId: 'req1',
+        history: {
+          create: { action: 'create', snapshot: { controlId: data.id, requirementId: 'req1' } },
+        },
+      });
+    });
+
+    it('persists score zero and frequency together with the changed description', async () => {
+      const dto = await pipe.transform(
+        {
+          description: 'Revised',
+          implementation: { id: 'imp1', testingFrequency: 'monthly', effectivenessScore: 0 },
+        },
+        { type: 'body', metatype: UpdateControlDto }
+      );
+      mockPrismaService.control.findFirst.mockResolvedValueOnce({
+        id: '1',
+        organizationId: 'org-1',
+        implementations: [{ id: 'imp1', testingFrequency: 'quarterly' }],
+      });
+      mockPrismaService.control.update.mockResolvedValueOnce({ id: '1', title: 'QA' });
+      await service.update('1', 'org-1', dto, 'user-1');
+      expect(mockPrismaService.control.update.mock.calls[0][0].data).toMatchObject({
+        description: 'Revised',
+        implementations: {
+          update: {
+            where: { id: 'imp1', organizationId: 'org-1' },
+            data: {
+              testingFrequency: 'monthly',
+              effectivenessScore: 0,
+              nextTestDue: expect.any(Date),
+            },
+          },
+        },
+      });
+    });
+
+    it('rejects invalid scores before saving either part', async () => {
+      await expect(
+        pipe.transform(
+          { description: 'Revised', implementation: { id: 'imp1', effectivenessScore: 101 } },
+          { type: 'body', metatype: UpdateControlDto }
+        )
+      ).rejects.toThrow();
+    });
+
+    it('includes matching counts for every catalog preview', () => {
+      const catalog = new FrameworkCatalogService({} as PrismaService);
+      for (const meta of catalog.listAvailableFrameworks()) {
+        const preview = catalog.getFrameworkDetails(meta.id);
+        expect(preview.requirementCount).toBe(meta.requirementCount);
+        expect(preview.categoryCount).toBe(meta.categoryCount);
+      }
+    });
+  });
+
   describe('findAll', () => {
     const defaultFilters: ControlFilterDto = {};
 
     it('should return controls for an organization', async () => {
       const mockControls = [
-        { 
-          id: '1', 
-          controlId: 'AC-001', 
-          title: 'Control 1', 
+        {
+          id: '1',
+          controlId: 'AC-001',
+          title: 'Control 1',
           implementations: [],
           mappings: [],
           _count: { evidenceLinks: 0, policyLinks: 0 },
         },
-        { 
-          id: '2', 
-          controlId: 'AC-002', 
-          title: 'Control 2', 
+        {
+          id: '2',
+          controlId: 'AC-002',
+          title: 'Control 2',
           implementations: [],
           mappings: [],
           _count: { evidenceLinks: 0, policyLinks: 0 },
@@ -126,7 +256,7 @@ describe('ControlsService', () => {
               }),
             ]),
           }),
-        }),
+        })
       );
     });
 
@@ -242,7 +372,7 @@ describe('ControlsService', () => {
           data: expect.objectContaining({
             deletedAt: expect.any(Date),
           }),
-        }),
+        })
       );
     });
 

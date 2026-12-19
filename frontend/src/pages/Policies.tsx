@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { policiesApi } from '@/lib/api';
+import { dateInputValue, formatDateOnly } from '@/lib/date';
 import toast from 'react-hot-toast';
 import { FileText, Plus, Search, Upload, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -94,7 +95,12 @@ export default function Policies() {
   const [search, setSearch] = useState('');
   const [isUploadOpen, setIsUploadOpen] = useState(false);
 
-  const { data: policiesData, isLoading } = useQuery({
+  const {
+    data: policiesData,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ['policies', 'list', search],
     queryFn: () => policiesApi.list({ search: search || undefined }).then((res) => res.data),
   });
@@ -121,7 +127,9 @@ export default function Policies() {
           <div className="p-1.5 bg-surface-100 rounded-md">
             <FileText className="h-4 w-4 text-surface-600" />
           </div>
-          <span className="font-medium text-surface-900">{row.original.title}</span>
+          <span className="font-medium text-surface-900 [overflow-wrap:anywhere]">
+            {row.original.title}
+          </span>
         </div>
       ),
     },
@@ -172,10 +180,10 @@ export default function Policies() {
       cell: ({ row }) => {
         const due = row.original.nextReviewDue;
         if (!due) return <span className="text-surface-500">—</span>;
-        const overdue = new Date(due) < new Date();
+        const overdue = dateInputValue(due) < dateInputValue(Date.now());
         return (
           <span className={overdue ? 'text-red-600' : 'text-surface-600'}>
-            {new Date(due).toLocaleDateString()}
+            {formatDateOnly(due)}
           </span>
         );
       },
@@ -220,34 +228,43 @@ export default function Policies() {
       </FilterBar>
 
       <DataTable
-        data={policies}
+        data={isError ? [] : policies}
         columns={columns}
         loading={isLoading}
         getRowId={(p) => p.id}
         onRowClick={(p) => navigate(`/policies/${p.id}`)}
         emptyState={
-          <EmptyState
-            icon={<FileText className="h-8 w-8" />}
-            title="No policies found"
-            description={
-              search ? 'Try clearing your search.' : 'Upload your first policy to get started.'
-            }
-            action={
-              search ? (
-                <Button variant="outline" size="sm" onClick={() => setSearch('')}>
-                  Clear search
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  leftIcon={<Plus className="h-4 w-4" />}
-                  onClick={() => setIsUploadOpen(true)}
-                >
-                  Upload Policy
-                </Button>
-              )
-            }
-          />
+          isError ? (
+            <EmptyState
+              icon={<FileText className="h-8 w-8" />}
+              title="Couldn't load policies"
+              description="Please try loading the policy list again."
+              action={<Button onClick={() => refetch()}>Try again</Button>}
+            />
+          ) : (
+            <EmptyState
+              icon={<FileText className="h-8 w-8" />}
+              title="No policies found"
+              description={
+                search ? 'Try clearing your search.' : 'Upload your first policy to get started.'
+              }
+              action={
+                search ? (
+                  <Button variant="outline" size="sm" onClick={() => setSearch('')}>
+                    Clear search
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    leftIcon={<Plus className="h-4 w-4" />}
+                    onClick={() => setIsUploadOpen(true)}
+                  >
+                    Upload Policy
+                  </Button>
+                )
+              }
+            />
+          )
         }
       />
 
@@ -256,6 +273,7 @@ export default function Policies() {
           onClose={() => setIsUploadOpen(false)}
           onSuccess={() => {
             queryClient.invalidateQueries({ queryKey: ['policies'] });
+            setSearch('');
             setIsUploadOpen(false);
           }}
         />
@@ -266,7 +284,8 @@ export default function Policies() {
 
 function UploadPolicyModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const [file, setFile] = useState<File | null>(null);
-  const [title, setTitle] = useState('');
+  const [customTitle, setCustomTitle] = useState<string>();
+  const title = customTitle ?? file?.name.replace(/\.[^/.]+$/, '') ?? '';
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('information_security');
   const [version, setVersion] = useState('1.0');
@@ -275,15 +294,21 @@ function UploadPolicyModal({ onClose, onSuccess }: { onClose: () => void; onSucc
   const uploadMutation = useMutation({
     mutationFn: () => {
       if (!file) throw new Error('No file selected');
-      return policiesApi.upload(file, { title, description, category, version });
+      return policiesApi.upload(file, {
+        title: title.trim(),
+        description,
+        category,
+        version: version.trim(),
+      });
     },
     onSuccess: () => {
       toast.success('Policy uploaded successfully');
       onSuccess();
     },
     onError: (error: unknown) => {
-      const msg = (error as { message?: string })?.message || 'Failed to upload policy';
-      toast.error(msg);
+      const msg = (error as { response?: { data?: { message?: string | string[] } } }).response
+        ?.data?.message;
+      toast.error(Array.isArray(msg) ? msg.join(' ') : msg || 'Failed to upload policy');
     },
   });
 
@@ -291,18 +316,12 @@ function UploadPolicyModal({ onClose, onSuccess }: { onClose: () => void; onSucc
     e.preventDefault();
     setIsDragging(false);
     const droppedFile = e.dataTransfer.files[0];
-    if (droppedFile) {
-      setFile(droppedFile);
-      if (!title) setTitle(droppedFile.name.replace(/\.[^/.]+$/, ''));
-    }
+    if (droppedFile) setFile(droppedFile);
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = e.target.files?.[0];
-    if (selectedFile) {
-      setFile(selectedFile);
-      if (!title) setTitle(selectedFile.name.replace(/\.[^/.]+$/, ''));
-    }
+    if (selectedFile) setFile(selectedFile);
   };
 
   return (
@@ -318,7 +337,7 @@ function UploadPolicyModal({ onClose, onSuccess }: { onClose: () => void; onSucc
           </Button>
           <Button
             loading={uploadMutation.isPending}
-            disabled={!file || !title}
+            disabled={!file || !title.trim()}
             onClick={() => uploadMutation.mutate()}
           >
             Upload Policy
@@ -343,14 +362,17 @@ function UploadPolicyModal({ onClose, onSuccess }: { onClose: () => void; onSucc
           {file ? (
             <div className="flex items-center justify-center gap-3">
               <FileText className="h-7 w-7 text-emerald-600" />
-              <div className="text-left">
+              <div className="min-w-0 text-left [overflow-wrap:anywhere]">
                 <p className="text-surface-900 font-medium">{file.name}</p>
                 <p className="text-xs text-surface-500">
                   {(file.size / 1024 / 1024).toFixed(2)} MB
                 </p>
               </div>
               <button
-                onClick={() => setFile(null)}
+                onClick={() => {
+                  setFile(null);
+                  if (!title.trim()) setCustomTitle(undefined);
+                }}
                 className="ml-2 text-surface-600 hover:text-red-600"
                 aria-label="Clear file"
               >
@@ -370,16 +392,14 @@ function UploadPolicyModal({ onClose, onSuccess }: { onClose: () => void; onSucc
                 id="policy-file"
                 accept=".pdf,.doc,.docx,.txt"
               />
-              <label htmlFor="policy-file">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  onClick={() => document.getElementById('policy-file')?.click()}
-                >
-                  Choose File
-                </Button>
-              </label>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={() => document.getElementById('policy-file')?.click()}
+              >
+                Choose File
+              </Button>
             </>
           )}
         </div>
@@ -391,7 +411,7 @@ function UploadPolicyModal({ onClose, onSuccess }: { onClose: () => void; onSucc
           <Input
             id="pol-title"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => setCustomTitle(e.target.value)}
             placeholder="e.g., Information Security Policy"
           />
         </div>
@@ -407,10 +427,17 @@ function UploadPolicyModal({ onClose, onSuccess }: { onClose: () => void; onSucc
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <Label required>Category</Label>
-            <Select value={category} onChange={setCategory} options={CATEGORY_OPTIONS} />
+            <Label htmlFor="pol-category" required>
+              Category
+            </Label>
+            <Select
+              id="pol-category"
+              value={category}
+              onChange={setCategory}
+              options={CATEGORY_OPTIONS}
+            />
           </div>
           <div>
             <Label htmlFor="pol-version">Version</Label>

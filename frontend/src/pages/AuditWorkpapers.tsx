@@ -58,11 +58,9 @@ const STATUS_VARIANT: Record<string, BadgeVariant> = {
 const STATUS_LABEL: Record<string, string> = {
   draft: 'Draft',
   pending_review: 'Pending Review',
-  in_review: 'In Review',
   reviewed: 'Reviewed',
   approved: 'Approved',
   rejected: 'Rejected',
-  archived: 'Archived',
 };
 
 const STATUS_OPTS = Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }));
@@ -82,17 +80,9 @@ export default function AuditWorkpapers() {
   const [ownerFilter, setOwnerFilter] = useState('');
   const debouncedSearch = useDebounce(search, 300);
 
-  const { data, isLoading } = useQuery<WorkpapersResponse | Workpaper[]>({
-    queryKey: ['audit-workpapers', { search: debouncedSearch, status, auditFilter, ownerFilter }],
-    queryFn: async () => {
-      const params: Record<string, string> = {};
-      if (debouncedSearch) params.search = debouncedSearch;
-      if (status) params.status = status;
-      if (auditFilter) params.audit = auditFilter;
-      if (ownerFilter) params.owner = ownerFilter;
-      const res = await api.get('/api/audit/workpapers', { params });
-      return res.data;
-    },
+  const { data, isLoading, isError, refetch } = useQuery<WorkpapersResponse | Workpaper[]>({
+    queryKey: ['audit-workpapers'],
+    queryFn: async () => (await api.get('/api/audit/workpapers')).data,
   });
 
   const workpapers: Workpaper[] = useMemo(() => {
@@ -101,7 +91,20 @@ export default function AuditWorkpapers() {
     return data.workpapers ?? data.data ?? [];
   }, [data]);
 
-  // Derive filter options from data
+  // Filter the full result without removing options when a filter is active.
+  const searchTerm = debouncedSearch.trim().toLowerCase();
+  const filtered = workpapers.filter((paper) => {
+    const owner = paper.ownerName ?? paper.owner ?? paper.preparedByUser?.displayName;
+    return (
+      (!status || paper.status === status) &&
+      (!auditFilter || (paper.audit?.id ?? paper.auditId) === auditFilter) &&
+      (!ownerFilter || owner === ownerFilter) &&
+      (!searchTerm ||
+        [paper.title, paper.workpaperNumber, paper.audit?.name, paper.audit?.auditId, owner].some(
+          (value) => value?.toLowerCase().includes(searchTerm)
+        ))
+    );
+  });
   const auditOptions = useMemo(() => {
     const map = new Map<string, string>();
     workpapers.forEach((w) => {
@@ -289,34 +292,41 @@ export default function AuditWorkpapers() {
         />
       </FilterBar>
 
-      <DataTable
-        data={workpapers}
-        columns={columns}
-        loading={isLoading}
-        getRowId={(w) => w.id}
-        onRowClick={(w) => {
-          const auditId = w.audit?.id ?? w.auditId;
-          if (auditId) navigate(`/audits/${auditId}`);
-        }}
-        emptyState={
-          <EmptyState
-            icon={<FileText className="h-8 w-8" />}
-            title="No workpapers found"
-            description={
-              activeFilters.length
-                ? 'Try clearing your filters to see all workpapers.'
-                : 'Workpapers will appear here once audits begin generating them.'
-            }
-            action={
-              activeFilters.length ? (
-                <Button variant="outline" size="sm" onClick={clearAll}>
-                  Clear filters
-                </Button>
-              ) : undefined
-            }
-          />
-        }
-      />
+      {isError ? (
+        <EmptyState
+          title="Could not load workpapers"
+          action={<Button onClick={() => refetch()}>Retry</Button>}
+        />
+      ) : (
+        <DataTable
+          data={filtered}
+          columns={columns}
+          loading={isLoading}
+          getRowId={(w) => w.id}
+          onRowClick={(w) => {
+            const auditId = w.audit?.id ?? w.auditId;
+            if (auditId) navigate(`/audits/${auditId}`);
+          }}
+          emptyState={
+            <EmptyState
+              icon={<FileText className="h-8 w-8" />}
+              title="No workpapers found"
+              description={
+                activeFilters.length
+                  ? 'Try clearing your filters to see all workpapers.'
+                  : 'Workpapers will appear here once audits begin generating them.'
+              }
+              action={
+                activeFilters.length ? (
+                  <Button variant="outline" size="sm" onClick={clearAll}>
+                    Clear filters
+                  </Button>
+                ) : undefined
+              }
+            />
+          }
+        />
+      )}
     </div>
   );
 }
