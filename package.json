@@ -92,8 +92,8 @@
     "fast-xml-builder": ">=1.2.0",
     "fast-uri@>=3 <4": "^3.1.9",
     "fast-uri@>=4 <4.2.3": "^4.2.3",
-    "axios": "^1.20.0",
-    "minimatch": "11.0.1",
+    "axios": "^1.22.0",
+    "minimatch": "11.0.25",
     "rollup": "^4.59.0",
     "@smithy/config-resolver": "^4.4.0",
     "multer": "$multer",
@@ -107,7 +107,7 @@
     "nodemailer": "10.1.4",
     "nanoid": "^3.3.18",
     "postcss": "^8.5.26",
-    "postcss-selector-parser": "^7.1.8",
+    "postcss-selector-parser": "6.1.6",
     "proxy-addr": "^2.0.8",
     "source-map-js": "^1.2.2",
     "yaml": ">=2.8.3",
@@ -120,10 +120,10 @@
       "fast-uri": "3.1.9"
     },
     "tailwindcss": {
-      "postcss-selector-parser": "6.1.5"
+      "postcss-selector-parser": "6.1.6"
     },
     "vitest": {
-      "vite": "8.3.6"
+      "vite": "8.4.6"
     },
     "browserslist": "^4.28.9",
     "baseline-browser-mapping": "^2.11.23",
@@ -134,7 +134,7 @@
       "uuid": "11.1.1"
     },
     "@istanbuljs/load-nyc-config": {
-      "js-yaml": "3.15.2"
+      "js-yaml": "3.15.3"
     },
     "@nestjs/cli": {
       "@angular-devkit/core": {
@@ -144,13 +144,38 @@
         "@angular-devkit/core": {
           "ajv": "8.18.0"
         }
-      }
+      },
+      "glob": "14.0.6",
+      "minimatch": "11.0.25"
     },
     "@nestjs/platform-express": {
       "multer": "$multer"
     },
     "cross-spawn": "7.1.2",
     "terser": "5.51.4",
-    "semver@6": "6.3.2"
+    "semver@6": "6.3.2",
+    "ws": "8.23.4",
+    "domutils": "4.1.2",
+    "@isaacs/nonrecursive-glob-match": "1.1.11",
+    "unzipper": "0.12.5",
+    "@jest/reporters": {
+      "glob": "14.0.6"
+    },
+    "jest-config": {
+      "glob": "14.0.6"
+    },
+    "jest-runtime": {
+      "glob": "14.0.6"
+    },
+    "test-exclude": {
+      "glob": "15.0.14"
+    },
+    "glob@13": "14.0.6",
+    "glob@13.0.6": "14.0.6",
+    "minimatch@10": "11.0.25",
+    "glob": {
+      "minimatch": "11.0.25"
+    },
+    "glob@10": "10.5.0"
   }
 }
