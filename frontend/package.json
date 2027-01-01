@@ -15,7 +15,7 @@
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-table": "^8.20.5",
     "@xmldom/xmldom": "^0.9.12",
-    "axios": "^1.20.0",
+    "axios": "^1.22.0",
     "clsx": "^2.1.0",
     "cmdk": "^1.0.4",
     "exceljs": "^4.4.0",
@@ -42,10 +42,10 @@
     "eslint-plugin-react-hooks": "^4.6.0",
     "jsdom": "27.4.0",
     "postcss": "^8.5.34",
-    "postcss-selector-parser": "6.1.5",
+    "postcss-selector-parser": "7.2.1",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.3.3",
-    "vite": "8.4.3",
+    "vite": "8.4.4",
     "vitest": "5.1.2"
   },
   "optionalDependencies": {
@@ -61,7 +61,7 @@
   "overrides": {
     "@remix-run/router": "^1.23.2",
     "@xmldom/xmldom": "^0.9.12",
-    "axios": "^1.20.0",
+    "axios": "^1.22.0",
     "form-data": "^4.0.6",
     "follow-redirects": ">=1.16.2",
     "underscore": "^1.13.8",
