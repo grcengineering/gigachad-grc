@@ -20,7 +20,7 @@ import {
   ScheduledJobDto,
   JobDashboardSummaryDto,
 } from './dto/job.dto';
-import * as cronParser from 'cron-parser';
+import { CronExpressionParser } from 'cron-parser';
 
 @Injectable()
 export class JobsService {
@@ -60,7 +60,7 @@ export class JobsService {
     });
 
     const queueDtos = await Promise.all(
-      queues.map(async q => {
+      queues.map(async (q) => {
         const stats = await this.getQueueStats(q.id);
         return {
           ...this.toQueueDto(q),
@@ -70,7 +70,7 @@ export class JobsService {
           failedCount: stats.failed,
           delayedCount: stats.delayed,
         };
-      }),
+      })
     );
 
     return queueDtos;
@@ -194,7 +194,7 @@ export class JobsService {
       take: pageSize,
     });
 
-    return jobs.map(j => this.toJobDto(j));
+    return jobs.map((j) => this.toJobDto(j));
   }
 
   async getJob(id: string): Promise<JobDto> {
@@ -268,10 +268,7 @@ export class JobsService {
   // Scheduled Jobs
   // ===========================================
 
-  async createScheduledJob(
-    queueId: string,
-    dto: CreateScheduledJobDto,
-  ): Promise<ScheduledJobDto> {
+  async createScheduledJob(queueId: string, dto: CreateScheduledJobDto): Promise<ScheduledJobDto> {
     const queue = await this.prisma.jobQueue.findUnique({ where: { id: queueId } });
 
     if (!queue) {
@@ -280,7 +277,7 @@ export class JobsService {
 
     // Validate cron expression
     try {
-      cronParser.parseExpression(dto.cronExpression);
+      CronExpressionParser.parse(dto.cronExpression);
     } catch {
       throw new BadRequestException('Invalid cron expression');
     }
@@ -309,13 +306,10 @@ export class JobsService {
       orderBy: { name: 'asc' },
     });
 
-    return jobs.map(j => this.toScheduledJobDto(j));
+    return jobs.map((j) => this.toScheduledJobDto(j));
   }
 
-  async updateScheduledJob(
-    id: string,
-    dto: UpdateScheduledJobDto,
-  ): Promise<ScheduledJobDto> {
+  async updateScheduledJob(id: string, dto: UpdateScheduledJobDto): Promise<ScheduledJobDto> {
     const existing = await this.prisma.scheduledJob.findUnique({ where: { id } });
 
     if (!existing) {
@@ -325,7 +319,7 @@ export class JobsService {
     // Validate cron expression if provided
     if (dto.cronExpression) {
       try {
-        cronParser.parseExpression(dto.cronExpression);
+        CronExpressionParser.parse(dto.cronExpression);
       } catch {
         throw new BadRequestException('Invalid cron expression');
       }
@@ -336,7 +330,7 @@ export class JobsService {
     if (dto.cronExpression || dto.timezone) {
       nextRunAt = this.calculateNextRun(
         dto.cronExpression || existing.cronExpression,
-        dto.timezone || existing.timezone,
+        dto.timezone || existing.timezone
       );
     }
 
@@ -392,9 +386,7 @@ export class JobsService {
   async getDashboardSummary(): Promise<JobDashboardSummaryDto> {
     const queues = await this.prisma.jobQueue.findMany();
 
-    const queueStats = await Promise.all(
-      queues.map(q => this.getQueueStats(q.id)),
-    );
+    const queueStats = await Promise.all(queues.map((q) => this.getQueueStats(q.id)));
 
     const totals = queueStats.reduce(
       (acc, qs) => ({
@@ -403,7 +395,7 @@ export class JobsService {
         completed: acc.completed + qs.completed,
         failed: acc.failed + qs.failed,
       }),
-      { pending: 0, active: 0, completed: 0, failed: 0 },
+      { pending: 0, active: 0, completed: 0, failed: 0 }
     );
 
     const [activeScheduledCount, recentFailed, upcomingScheduled] = await Promise.all([
@@ -427,8 +419,8 @@ export class JobsService {
       totalCompleted: totals.completed,
       totalFailed: totals.failed,
       activeScheduledJobs: activeScheduledCount,
-      recentFailedJobs: recentFailed.map(j => this.toJobDto(j)),
-      upcomingScheduledRuns: upcomingScheduled.map(s => this.toScheduledJobDto(s)),
+      recentFailedJobs: recentFailed.map((j) => this.toJobDto(j)),
+      upcomingScheduledRuns: upcomingScheduled.map((s) => this.toScheduledJobDto(s)),
     };
   }
 
@@ -562,7 +554,7 @@ export class JobsService {
 
   private calculateNextRun(cronExpression: string, timezone: string): Date {
     try {
-      const interval = cronParser.parseExpression(cronExpression, {
+      const interval = CronExpressionParser.parse(cronExpression, {
         currentDate: new Date(),
         tz: timezone,
       });
